@@ -518,13 +518,13 @@ Total: ${serviceOrder.totalPriceUSD ? formatCurrency(serviceOrder.totalPriceUSD,
           </CardContent>
         </Card>
 
-        {/* Bundle Itemized Breakdown */}
-        {serviceOrder.productType === 'visa_siskopatuh' && Array.isArray(serviceOrder.meta?.bundleItems) && serviceOrder.meta.bundleItems.length > 0 && (
+        {/* Bundle / Itemized Breakdown (Visa + SISKOPATUH / BRN) */}
+        {Array.isArray(serviceOrder.meta?.bundleItems) && serviceOrder.meta.bundleItems.length > 0 && (
           <Card className="border border-[#e5e7eb] rounded-xl shadow-none bg-white overflow-hidden">
             <CardHeader className="border-b border-gray-100 py-4 px-6 flex flex-row items-center justify-between space-y-0">
               <CardTitle className="text-xs font-semibold uppercase tracking-wider text-gray-600 flex items-center space-x-2">
                 <Package className="h-4 w-4 text-gray-500" />
-                <span>Rincian Item Bundle (Invoice)</span>
+                <span>Rincian Item Layanan (Invoice)</span>
               </CardTitle>
               <span className="text-xs text-gray-600 font-mono">
                 {serviceOrder.meta.bundleItems.length} Item
