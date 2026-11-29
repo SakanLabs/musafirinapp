@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { 
   ArrowLeft, Edit, FileText, Receipt, Trash2, Loader2, Package,
   CreditCard, Wallet, Banknote, Building2, CheckCircle2,
-  Truck, Save, X, AlertTriangle
+  Truck, Save, X, AlertTriangle, Copy, Check
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { formatCurrency, formatDate } from "@/lib/utils";
-import { formatOperationalDate } from "@/lib/date";
+import { formatOperationalDate, OPERATIONAL_TIMEZONE } from "@/lib/date";
 import { authService } from "@/lib/auth";
 import { 
   useTransportationBooking, 
@@ -24,6 +24,7 @@ import {
   useDeleteTransportationPayment,
   useUpdateTransportationOperations,
   type TransportationBooking,
+  type TransportationRoute,
   type TransportationPaymentMethod
 } from "@/lib/queries/transportationBookings";
 import { DueDateModal } from "@/components/modals/DueDateModal";
@@ -153,6 +154,77 @@ function TransportationBookingDetailPage() {
       case "coaster": return "Coaster";
       case "bus": return "Bus";
       default: return type;
+    }
+  };
+
+  const [copiedTarget, setCopiedTarget] = useState<'all' | number | null>(null);
+
+  const formatPickupDateAndTime = (dateValue: string) => {
+    const d = new Date(dateValue);
+    if (isNaN(d.getTime())) return '-';
+    const datePart = new Intl.DateTimeFormat('id-ID', {
+      timeZone: OPERATIONAL_TIMEZONE,
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(d);
+    const timeParts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: OPERATIONAL_TIMEZONE,
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(d);
+    const hh = timeParts.find((p) => p.type === 'hour')?.value || '00';
+    const mm = timeParts.find((p) => p.type === 'minute')?.value || '00';
+    return `${datePart} - ${hh}:${mm}`;
+  };
+
+  const buildTransportOrderText = (routesToCopy: TransportationRoute[]) => {
+    const groups: { vehicleLabel: string; routes: TransportationRoute[] }[] = [];
+    for (const route of routesToCopy) {
+      const vehicleLabel = getVehicleTypeLabel(route.vehicleType || '-');
+      const existing = groups.find((g) => g.vehicleLabel === vehicleLabel);
+      if (existing) {
+        existing.routes.push(route);
+      } else {
+        groups.push({ vehicleLabel, routes: [route] });
+      }
+    }
+
+    const sections = groups.map((group, idx) => {
+      const header = idx === 0 ? `Order\n${group.vehicleLabel}` : group.vehicleLabel;
+      const routeBlocks = group.routes.map(
+        (route) => `${formatPickupDateAndTime(route.pickupDateTime)}\n${route.originLocation} - ${route.destinationLocation}`
+      );
+      return [header, ...routeBlocks].join('\n\n');
+    });
+
+    return sections.join('\n\n');
+  };
+
+  const handleCopyOrderRoutes = async (routesToCopy: TransportationRoute[], target: 'all' | number) => {
+    if (!routesToCopy.length) return;
+    const text = buildTransportOrderText(routesToCopy);
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      setCopiedTarget(target);
+      toast.success(target === 'all' ? 'Format order WA semua rute disalin' : 'Format order WA rute disalin');
+      window.setTimeout(() => {
+        setCopiedTarget((prev) => (prev === target ? null : prev));
+      }, 2000);
+    } catch {
+      toast.error('Gagal menyalin teks ke clipboard');
     }
   };
 
@@ -505,15 +577,35 @@ function TransportationBookingDetailPage() {
                   </Button>
                 </div>
               ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={startEditingDrivers}
-                  className="h-8 px-3 border-[#e5e7eb] text-zinc-700 hover:bg-gray-50 hover:text-black text-xs font-semibold bg-white shadow-none"
-                >
-                  <Truck className="h-3.5 w-3.5 mr-1.5" />
-                  Atur Driver & Kendaraan
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => handleCopyOrderRoutes(transportationBooking.routes || [], 'all')}
+                    className="h-8 px-3 border-[#e5e7eb] text-zinc-700 hover:bg-gray-50 hover:text-black text-xs font-semibold bg-white shadow-none cursor-pointer"
+                  >
+                    {copiedTarget === 'all' ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 mr-1.5 text-emerald-600" />
+                        Tersalin
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 mr-1.5" />
+                        Copy Order WA
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={startEditingDrivers}
+                    className="h-8 px-3 border-[#e5e7eb] text-zinc-700 hover:bg-gray-50 hover:text-black text-xs font-semibold bg-white shadow-none cursor-pointer"
+                  >
+                    <Truck className="h-3.5 w-3.5 mr-1.5" />
+                    Atur Driver & Kendaraan
+                  </Button>
+                </div>
               )
             )}
           </div>
@@ -525,9 +617,31 @@ function TransportationBookingDetailPage() {
                     <h3 className="text-xs font-bold text-[#111111] uppercase tracking-wider">
                       Rute Segment #{index + 1}
                     </h3>
-                    <span className="text-xs font-bold text-[#111111] bg-zinc-100 px-2 py-0.5 rounded">
-                      {getVehicleTypeLabel(route.vehicleType)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-[#111111] bg-zinc-100 px-2 py-0.5 rounded">
+                        {getVehicleTypeLabel(route.vehicleType)}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleCopyOrderRoutes([route], route.id)}
+                        className="h-7 px-2 text-xs font-semibold text-zinc-600 hover:text-[#111111] hover:bg-zinc-100 cursor-pointer"
+                        title="Copy rute ini untuk order WA"
+                      >
+                        {copiedTarget === route.id ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 mr-1 text-emerald-600" />
+                            Tersalin
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5 mr-1" />
+                            Copy
+                          </>
+                        )}
+                      </Button>
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-y-4 gap-x-6">
                     <div className="space-y-0.5">
