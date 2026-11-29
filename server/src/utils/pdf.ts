@@ -774,7 +774,7 @@ export async function generateServiceOrderInvoicePDF(
     const unitPrice = serviceOrder.unitPriceUSD ? parseFloat(serviceOrder.unitPriceUSD) : (totalPeople > 0 ? (totalAmount / totalPeople) : totalAmount);
     const bundleItems = Array.isArray(serviceOrder.meta?.bundleItems) ? serviceOrder.meta.bundleItems : [];
 
-    const items = productType === 'visa_siskopatuh' && bundleItems.length > 0
+    const items = bundleItems.length > 0
       ? bundleItems.map((bItem: any, idx: number) => {
           const pax = parseInt(String(bItem.pax ?? totalPeople)) || totalPeople;
           const itemUnitPrice = parseFloat(String(bItem.unitPriceUSD ?? 0)) || 0;
@@ -783,10 +783,12 @@ export async function generateServiceOrderInvoicePDF(
             : +(itemUnitPrice * pax).toFixed(2);
           const defaultDesc = bItem.productType === 'siskopatuh'
             ? 'Pendaftaran SISKOPATUH'
-            : 'Penerbitan Visa Umrah Elektronik';
+            : bItem.productType === 'brn'
+              ? 'Booking Reference Number (BRN)'
+              : 'Penerbitan Visa Umrah Elektronik';
           return {
             no: idx + 1,
-            name: bItem.name || (bItem.productType === 'siskopatuh' ? 'SISKOPATUH' : 'Visa Umrah'),
+            name: bItem.name || (bItem.productType === 'siskopatuh' ? 'SISKOPATUH' : bItem.productType === 'brn' ? 'BRN' : 'Visa Umrah'),
             description: bItem.description || defaultDesc,
             notes: idx === 0 && serviceOrder.groupLeaderName ? `Penanggung Jawab Grup: ${serviceOrder.groupLeaderName}` : '',
             pax,

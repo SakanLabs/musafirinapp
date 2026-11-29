@@ -18,12 +18,22 @@ export function formatServiceProductLabel(productType?: string | null): string {
 }
 
 export interface ServiceOrderBundleItem {
-  productType: 'visa_umrah' | 'siskopatuh';
+  productType: 'visa_umrah' | 'siskopatuh' | 'brn';
   name: string;
   description?: string;
   pax: number;
   unitPriceUSD: number;
   lineTotalUSD: number;
+}
+
+export interface ServiceOrderBrnMeta {
+  enabled: boolean;
+  pricePerNightSAR: number;
+  nights: number;
+  perPaxSAR: number;
+  totalSAR: number;
+  perPaxUSD: number;
+  totalUSD: number;
 }
 
 export interface ServiceOrderListItem {
@@ -60,6 +70,7 @@ export type VisaMeta = {
   jamaah?: Array<{ name: string; passportNo: string; gender: string }>;
   googleDriveLink?: string;
   bundleItems?: ServiceOrderBundleItem[];
+  brn?: ServiceOrderBrnMeta;
 };
 
 export interface CreateServiceOrderData {

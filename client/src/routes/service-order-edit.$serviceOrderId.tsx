@@ -75,12 +75,20 @@ function EditServiceOrderPage() {
     }
   })
 
-  const [errors, setErrors] = useState<Partial<Record<keyof EditServiceOrderForm | 'visaUnitPriceUSD' | 'siskopatuhUnitPriceUSD', string>>>({})
+  const [errors, setErrors] = useState<Partial<Record<keyof EditServiceOrderForm | 'visaUnitPriceUSD' | 'siskopatuhUnitPriceUSD' | 'brnPricePerNightSAR' | 'brnNights', string>>>({})
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [visaUnitPriceUSD, setVisaUnitPriceUSD] = useState(0)
   const [siskopatuhUnitPriceUSD, setSiskopatuhUnitPriceUSD] = useState(0)
+  const [includeBrn, setIncludeBrn] = useState(false)
+  const [brnPricePerNightSAR, setBrnPricePerNightSAR] = useState(0)
+  const [brnNights, setBrnNights] = useState(1)
 
   const isBundle = formData.productType === "visa_siskopatuh"
+  const SAR_PER_USD = 3.75
+  const brnPerPaxSAR = includeBrn ? +(brnPricePerNightSAR * brnNights).toFixed(2) : 0
+  const brnTotalSAR = includeBrn ? +(brnPerPaxSAR * formData.totalPeople).toFixed(2) : 0
+  const brnPerPaxUSD = includeBrn ? +(brnPerPaxSAR / SAR_PER_USD).toFixed(2) : 0
+  const brnTotalUSD = includeBrn ? +(brnPerPaxUSD * formData.totalPeople).toFixed(2) : 0
 
   // Populate form when service order data is loaded
   useEffect(() => {
@@ -90,8 +98,17 @@ function EditServiceOrderPage() {
         : []
       const visaItem = existingBundleItems.find((i: any) => i.productType === 'visa_umrah')
       const siskopatuhItem = existingBundleItems.find((i: any) => i.productType === 'siskopatuh')
+      const brnMeta = serviceOrder.meta?.brn
       setVisaUnitPriceUSD(visaItem ? Number(visaItem.unitPriceUSD) || 0 : Number(serviceOrder.unitPriceUSD) || 0)
       setSiskopatuhUnitPriceUSD(siskopatuhItem ? Number(siskopatuhItem.unitPriceUSD) || 0 : 0)
+      setIncludeBrn(Boolean(brnMeta?.enabled))
+      setBrnPricePerNightSAR(brnMeta ? Number(brnMeta.pricePerNightSAR) || 0 : 0)
+      setBrnNights(brnMeta ? Number(brnMeta.nights) || 1 : 1)
+
+      const singleBaseUnitPrice =
+        serviceOrder.productType !== 'visa_siskopatuh' && brnMeta?.enabled
+          ? Number((serviceOrder.productType === 'siskopatuh' ? siskopatuhItem?.unitPriceUSD : visaItem?.unitPriceUSD) ?? serviceOrder.unitPriceUSD) || 0
+          : Number(serviceOrder.unitPriceUSD) || 0
 
       setFormData({
         clientId: serviceOrder.clientId || 0,
@@ -99,7 +116,7 @@ function EditServiceOrderPage() {
         groupLeaderName: serviceOrder.groupLeaderName || "",
         groupLeaderPhone: serviceOrder.groupLeaderPhone || "",
         totalPeople: serviceOrder.totalPeople || 1,
-        unitPriceUSD: Number(serviceOrder.unitPriceUSD) || 0,
+        unitPriceUSD: singleBaseUnitPrice,
         departureDate: serviceOrder.departureDate ? serviceOrder.departureDate.split('T')[0] : "",
         returnDate: serviceOrder.returnDate ? serviceOrder.returnDate.split('T')[0] : "",
         notes: serviceOrder.notes || "",
@@ -124,14 +141,18 @@ function EditServiceOrderPage() {
   const validateForm = (): boolean => {
     try {
       editServiceOrderSchema.parse(formData)
+      const customErrors: Partial<Record<'visaUnitPriceUSD' | 'siskopatuhUnitPriceUSD' | 'brnPricePerNightSAR' | 'brnNights', string>> = {}
       if (isBundle) {
-        const bundleErrors: Partial<Record<'visaUnitPriceUSD' | 'siskopatuhUnitPriceUSD', string>> = {}
-        if (visaUnitPriceUSD <= 0) bundleErrors.visaUnitPriceUSD = "Harga Visa Umrah harus lebih dari 0"
-        if (siskopatuhUnitPriceUSD <= 0) bundleErrors.siskopatuhUnitPriceUSD = "Harga SISKOPATUH harus lebih dari 0"
-        if (Object.keys(bundleErrors).length > 0) {
-          setErrors(bundleErrors)
-          return false
-        }
+        if (visaUnitPriceUSD <= 0) customErrors.visaUnitPriceUSD = "Harga Visa Umrah harus lebih dari 0"
+        if (siskopatuhUnitPriceUSD <= 0) customErrors.siskopatuhUnitPriceUSD = "Harga SISKOPATUH harus lebih dari 0"
+      }
+      if (includeBrn) {
+        if (brnPricePerNightSAR <= 0) customErrors.brnPricePerNightSAR = "Harga BRN per malam (SAR) harus lebih dari 0"
+        if (brnNights < 1) customErrors.brnNights = "Jumlah malam BRN minimal 1"
+      }
+      if (Object.keys(customErrors).length > 0) {
+        setErrors(customErrors)
+        return false
       }
       setErrors({})
       return true
@@ -229,31 +250,70 @@ function EditServiceOrderPage() {
     setIsSubmitting(true)
 
     try {
-      const effectiveUnitPriceUSD = isBundle
-        ? +(visaUnitPriceUSD + siskopatuhUnitPriceUSD).toFixed(2)
+      const baseItems = isBundle
+        ? [
+            {
+              productType: "visa_umrah" as const,
+              name: "Visa Umrah",
+              description: "Penerbitan Visa Umrah Elektronik",
+              pax: formData.totalPeople,
+              unitPriceUSD: visaUnitPriceUSD,
+              lineTotalUSD: +(visaUnitPriceUSD * formData.totalPeople).toFixed(2),
+            },
+            {
+              productType: "siskopatuh" as const,
+              name: "SISKOPATUH",
+              description: "Pendaftaran SISKOPATUH",
+              pax: formData.totalPeople,
+              unitPriceUSD: siskopatuhUnitPriceUSD,
+              lineTotalUSD: +(siskopatuhUnitPriceUSD * formData.totalPeople).toFixed(2),
+            },
+          ]
+        : [
+            {
+              productType: (formData.productType === "siskopatuh" ? "siskopatuh" : "visa_umrah") as "visa_umrah" | "siskopatuh",
+              name: formData.productType === "siskopatuh" ? "SISKOPATUH" : "Visa Umrah",
+              description: formData.productType === "siskopatuh" ? "Pendaftaran SISKOPATUH" : "Penerbitan Visa Umrah Elektronik",
+              pax: formData.totalPeople,
+              unitPriceUSD: formData.unitPriceUSD,
+              lineTotalUSD: +(formData.unitPriceUSD * formData.totalPeople).toFixed(2),
+            },
+          ]
+
+      const bundleItems = includeBrn
+        ? [
+            ...baseItems,
+            {
+              productType: "brn" as const,
+              name: "BRN",
+              description: `${brnPricePerNightSAR} SAR/malam x ${brnNights} malam (${brnPerPaxSAR.toFixed(2)} SAR/pax)`,
+              pax: formData.totalPeople,
+              unitPriceUSD: brnPerPaxUSD,
+              lineTotalUSD: brnTotalUSD,
+            },
+          ]
+        : isBundle
+          ? baseItems
+          : undefined
+
+      const baseUnitPriceUSD = isBundle
+        ? visaUnitPriceUSD + siskopatuhUnitPriceUSD
         : formData.unitPriceUSD
+      const effectiveUnitPriceUSD = +(baseUnitPriceUSD + brnPerPaxUSD).toFixed(2)
 
       const updatedMeta: VisaMeta = {
         ...(formData.meta || {}),
-        bundleItems: isBundle
-          ? [
-              {
-                productType: "visa_umrah",
-                name: "Visa Umrah",
-                description: "Penerbitan Visa Umrah Elektronik",
-                pax: formData.totalPeople,
-                unitPriceUSD: visaUnitPriceUSD,
-                lineTotalUSD: +(visaUnitPriceUSD * formData.totalPeople).toFixed(2),
-              },
-              {
-                productType: "siskopatuh",
-                name: "SISKOPATUH",
-                description: "Pendaftaran SISKOPATUH",
-                pax: formData.totalPeople,
-                unitPriceUSD: siskopatuhUnitPriceUSD,
-                lineTotalUSD: +(siskopatuhUnitPriceUSD * formData.totalPeople).toFixed(2),
-              },
-            ]
+        bundleItems,
+        brn: includeBrn
+          ? {
+              enabled: true,
+              pricePerNightSAR: brnPricePerNightSAR,
+              nights: brnNights,
+              perPaxSAR: brnPerPaxSAR,
+              totalSAR: brnTotalSAR,
+              perPaxUSD: brnPerPaxUSD,
+              totalUSD: brnTotalUSD,
+            }
           : undefined,
       }
 
@@ -485,13 +545,73 @@ function EditServiceOrderPage() {
                   <div>
                     <Label>Total Price (USD)</Label>
                     <Input
-                      value={`$${(formData.unitPriceUSD * formData.totalPeople).toFixed(2)}`}
+                      value={`$${((formData.unitPriceUSD + brnPerPaxUSD) * formData.totalPeople).toFixed(2)}`}
                       disabled
                       className="bg-gray-50"
                     />
                   </div>
                 </div>
               )}
+
+              {/* Optional BRN Add-on */}
+              <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 space-y-3">
+                <label htmlFor="edit-includeBrn" className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    id="edit-includeBrn"
+                    type="checkbox"
+                    checked={includeBrn}
+                    onChange={(e) => setIncludeBrn(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-gray-300 accent-[#111111] cursor-pointer"
+                  />
+                  <div>
+                    <span className="text-sm font-semibold text-gray-900 block">Tambahkan BRN (Booking Reference Number)</span>
+                    <span className="text-xs text-gray-600 block">Harga BRN per malam (SAR) x jumlah malam per pax (1 USD = 3.75 SAR).</span>
+                  </div>
+                </label>
+
+                {includeBrn && (
+                  <div className="space-y-3 pt-2 border-t border-gray-200">
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div>
+                        <Label htmlFor="edit-brnPricePerNightSAR">Harga BRN / Malam / Pax (SAR) *</Label>
+                        <Input
+                          id="edit-brnPricePerNightSAR"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={brnPricePerNightSAR}
+                          onChange={(e) => setBrnPricePerNightSAR(parseFloat(e.target.value) || 0)}
+                          placeholder="3.00"
+                        />
+                        {errors.brnPricePerNightSAR && <p className="text-red-500 text-sm mt-1">{errors.brnPricePerNightSAR}</p>}
+                      </div>
+                      <div>
+                        <Label htmlFor="edit-brnNights">Jumlah Malam *</Label>
+                        <Input
+                          id="edit-brnNights"
+                          type="number"
+                          min="1"
+                          value={brnNights}
+                          onChange={(e) => setBrnNights(parseInt(e.target.value) || 1)}
+                          placeholder="3"
+                        />
+                        {errors.brnNights && <p className="text-red-500 text-sm mt-1">{errors.brnNights}</p>}
+                      </div>
+                      <div>
+                        <Label>Harga BRN / Pax</Label>
+                        <Input
+                          value={`${brnPerPaxSAR.toFixed(2)} SAR ($${brnPerPaxUSD.toFixed(2)})`}
+                          disabled
+                          className="bg-white font-mono"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-xs text-gray-700 font-mono">
+                      Total BRN ({formData.totalPeople} pax): {brnTotalSAR.toFixed(2)} SAR (${brnTotalUSD.toFixed(2)})
+                    </p>
+                  </div>
+                )}
+              </div>
             </CardContent>
           </Card>
 

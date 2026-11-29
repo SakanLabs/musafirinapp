@@ -76,12 +76,12 @@ serviceOrderRoutes.post('/', requireAdmin, async (c) => {
     const totalPeople = parseInt(String(body.totalPeople));
     const exchangeRateToSAR = body.exchangeRateToSAR ? parseFloat(String(body.exchangeRateToSAR)) : 3.75;
 
-    // Normalize bundle items when Visa + SISKOPATUH bundle is selected
+    // Normalize itemized bundle/add-on items (e.g. Visa + SISKOPATUH and/or BRN)
     const meta = body.meta && typeof body.meta === 'object' ? { ...body.meta } : null;
     let unitPriceUSD = parseFloat(String(body.unitPriceUSD));
     let totalPriceUSD = 0;
 
-    if (body.productType === 'visa_siskopatuh' && Array.isArray(meta?.bundleItems) && meta.bundleItems.length > 0) {
+    if (Array.isArray(meta?.bundleItems) && meta.bundleItems.length > 0) {
       const normalizedBundleItems = meta.bundleItems.map((item: any) => {
         const pax = parseInt(String(item.pax ?? totalPeople)) || totalPeople;
         const itemUnitPrice = parseFloat(String(item.unitPriceUSD ?? 0)) || 0;
@@ -217,7 +217,7 @@ serviceOrderRoutes.patch('/:id', requireAdmin, async (c) => {
       let unitPriceUSD = body.unitPriceUSD !== undefined ? parseFloat(String(body.unitPriceUSD)) : Number(current.unitPriceUSD);
       let totalPriceUSD = 0;
 
-      if (effectiveProductType === 'visa_siskopatuh' && Array.isArray((effectiveMeta as any)?.bundleItems) && (effectiveMeta as any).bundleItems.length > 0) {
+      if (Array.isArray((effectiveMeta as any)?.bundleItems) && (effectiveMeta as any).bundleItems.length > 0) {
         const normalizedBundleItems = (effectiveMeta as any).bundleItems.map((item: any) => {
           const pax = parseInt(String(item.pax ?? totalPeople)) || totalPeople;
           const itemUnitPrice = parseFloat(String(item.unitPriceUSD ?? 0)) || 0;
