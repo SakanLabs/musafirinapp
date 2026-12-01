@@ -81,6 +81,9 @@ export function MergeInvoiceModal({
   const [notes, setNotes] = useState('');
   const [customDescriptions, setCustomDescriptions] = useState<Record<string, string>>({});
   const [customQuantities, setCustomQuantities] = useState<Record<string, number>>({});
+  const [customRouteDescriptions, setCustomRouteDescriptions] = useState<
+    Record<string, Record<string, string>>
+  >({});
 
   // Mutations
   const { mutate: fetchPreview, data: previewData, isPending: isPreviewLoading } =
@@ -107,6 +110,7 @@ export function MergeInvoiceModal({
       setNotes('');
       setCustomDescriptions({});
       setCustomQuantities({});
+      setCustomRouteDescriptions({});
 
       // Determine initial target currency
       const firstCur = (primary.currency || 'SAR').toUpperCase();
@@ -137,6 +141,7 @@ export function MergeInvoiceModal({
           number: i.number,
           description: customDescriptions[i.number] || undefined,
           quantity: customQuantities[i.number] || undefined,
+          lineItemDescriptions: customRouteDescriptions[i.number] || undefined,
         })),
         targetCurrency: cur,
       });
@@ -189,6 +194,7 @@ export function MergeInvoiceModal({
             number: i.number,
             description: finalDesc?.trim() || undefined,
             quantity: finalQty && Number(finalQty) > 0 ? Number(finalQty) : undefined,
+            lineItemDescriptions: customRouteDescriptions[i.number] || undefined,
           };
         }),
         targetCurrency,
@@ -381,69 +387,144 @@ export function MergeInvoiceModal({
                     </div>
 
                     {/* Description Row: What the client actually sees */}
-                    <div className="bg-zinc-50/80 rounded-lg p-2.5 border border-zinc-200 space-y-2">
-                      <div>
-                        <div className="flex items-center justify-between mb-1">
+                    {item.lineItems && item.lineItems.length > 0 ? (
+                      <div className="bg-zinc-50/80 rounded-lg p-2.5 border border-zinc-200 space-y-2">
+                        <div className="flex items-center justify-between">
                           <Label className="text-[11px] font-semibold text-zinc-800">
-                            Deskripsi Layanan / Item
+                            {item.type === 'transportation'
+                              ? `Rincian Rute Transportasi (${item.lineItems.length} rute)`
+                              : `Rincian Layanan (${item.lineItems.length} item)`}
                           </Label>
-                          <span className="text-[10px] text-zinc-500">
-                            (Ditampilkan di Invoice & PDF Klien)
+                          <span className="text-[10px] text-emerald-700 font-medium">
+                            {item.type === 'transportation'
+                              ? 'Dijabarkan per rute (Qty 1 / rute)'
+                              : 'Dijabarkan sesuai invoice asal'}
                           </span>
                         </div>
-                        <Input
-                          value={currentDesc}
-                          onChange={(e) => {
-                            setCustomDescriptions((prev) => ({
-                              ...prev,
-                              [item.invoiceNumber]: e.target.value,
-                            }));
-                          }}
-                          placeholder="Masukkan deskripsi layanan yang perlu dibayar klien..."
-                          className="h-8 text-xs bg-white text-zinc-900 border-zinc-300 focus:border-zinc-500"
-                        />
-                      </div>
+                        <div className="space-y-2">
+                          {item.lineItems.map((subItem, rIdx) => {
+                            const itemKey = subItem.itemKey || String(subItem.routeId ?? rIdx);
+                            const currentSubDesc =
+                              customRouteDescriptions[item.invoiceNumber]?.[itemKey] !== undefined
+                                ? customRouteDescriptions[item.invoiceNumber][itemKey]
+                                : subItem.description;
 
-                      {/* Quantity & Unit Price Breakdown */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+                            return (
+                              <div
+                                key={itemKey}
+                                className="bg-white rounded-md p-2 border border-zinc-200 space-y-1.5"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[10px] font-mono text-zinc-400 shrink-0">
+                                    #{rIdx + 1}
+                                  </span>
+                                  <Input
+                                    value={currentSubDesc}
+                                    onChange={(e) => {
+                                      setCustomRouteDescriptions((prev) => ({
+                                        ...prev,
+                                        [item.invoiceNumber]: {
+                                          ...(prev[item.invoiceNumber] || {}),
+                                          [itemKey]: e.target.value,
+                                        },
+                                      }));
+                                    }}
+                                    placeholder="Deskripsi item layanan..."
+                                    className="h-7 text-xs bg-white text-zinc-900 border-zinc-300 focus:border-zinc-500 flex-1"
+                                  />
+                                  <span className="text-[10px] font-semibold text-zinc-600 bg-zinc-100 px-1.5 py-0.5 rounded border border-zinc-200 shrink-0">
+                                    Qty {subItem.quantity}
+                                  </span>
+                                  <div className="text-right shrink-0 min-w-[95px]">
+                                    <div className="text-xs font-mono font-semibold text-zinc-900">
+                                      {formatCurrency(subItem.convertedAmount, item.convertedCurrency)}
+                                    </div>
+                                    {subItem.quantity > 1 && (
+                                      <div className="text-[10px] font-mono text-zinc-500">
+                                        @ {formatCurrency(subItem.unitPrice, item.convertedCurrency)}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                {subItem.notes && (
+                                  <div className="text-[10px] text-zinc-500 pl-5">
+                                    {subItem.notes}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="bg-zinc-50/80 rounded-lg p-2.5 border border-zinc-200 space-y-2">
                         <div>
-                          <Label className="text-[10px] font-semibold text-zinc-700">
-                            Qty (Jumlah)
-                          </Label>
+                          <div className="flex items-center justify-between mb-1">
+                            <Label className="text-[11px] font-semibold text-zinc-800">
+                              Deskripsi Layanan / Item
+                            </Label>
+                            <span className="text-[10px] text-zinc-500">
+                              (Ditampilkan di Invoice & PDF Klien)
+                            </span>
+                          </div>
                           <Input
-                            type="number"
-                            min={1}
-                            value={currentQty}
+                            value={currentDesc}
                             onChange={(e) => {
-                              const val = parseInt(e.target.value, 10);
-                              setCustomQuantities((prev) => ({
+                              setCustomDescriptions((prev) => ({
                                 ...prev,
-                                [item.invoiceNumber]: isNaN(val) || val < 1 ? 1 : val,
+                                [item.invoiceNumber]: e.target.value,
                               }));
                             }}
-                            className="mt-0.5 h-8 text-xs bg-white text-zinc-900 border-zinc-300 font-semibold text-center"
+                            placeholder="Masukkan deskripsi layanan yang perlu dibayar klien..."
+                            className="h-8 text-xs bg-white text-zinc-900 border-zinc-300 focus:border-zinc-500"
                           />
                         </div>
 
-                        <div>
-                          <Label className="text-[10px] font-semibold text-zinc-700">
-                            Harga Satuan ({item.convertedCurrency})
-                          </Label>
-                          <div className="mt-0.5 h-8 px-2.5 flex items-center justify-end bg-white rounded-md border border-zinc-200 text-xs font-mono font-medium text-zinc-800">
-                            {formatCurrency(computedUnitPrice, item.convertedCurrency)}
+                        {/* Quantity & Unit Price Breakdown */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-0.5">
+                          <div>
+                            <Label className="text-[10px] font-semibold text-zinc-700">
+                              Qty (Jumlah)
+                            </Label>
+                            <Input
+                              type="number"
+                              min={1}
+                              value={item.type === 'transportation' ? 1 : currentQty}
+                              disabled={item.type === 'transportation'}
+                              onChange={(e) => {
+                                const val = parseInt(e.target.value, 10);
+                                setCustomQuantities((prev) => ({
+                                  ...prev,
+                                  [item.invoiceNumber]: isNaN(val) || val < 1 ? 1 : val,
+                                }));
+                              }}
+                              className="mt-0.5 h-8 text-xs bg-white text-zinc-900 border-zinc-300 font-semibold text-center disabled:bg-zinc-100 disabled:text-zinc-700"
+                            />
                           </div>
-                        </div>
 
-                        <div>
-                          <Label className="text-[10px] font-semibold text-zinc-700">
-                            Total Item ({item.convertedCurrency})
-                          </Label>
-                          <div className="mt-0.5 h-8 px-2.5 flex items-center justify-end bg-zinc-100 rounded-md border border-zinc-200 text-xs font-mono font-bold text-zinc-900">
-                            {formatCurrency(item.convertedAmount, item.convertedCurrency)}
+                          <div>
+                            <Label className="text-[10px] font-semibold text-zinc-700">
+                              Harga Satuan ({item.convertedCurrency})
+                            </Label>
+                            <div className="mt-0.5 h-8 px-2.5 flex items-center justify-end bg-white rounded-md border border-zinc-200 text-xs font-mono font-medium text-zinc-800">
+                              {formatCurrency(
+                                item.type === 'transportation' ? convertedTotal : computedUnitPrice,
+                                item.convertedCurrency
+                              )}
+                            </div>
+                          </div>
+
+                          <div>
+                            <Label className="text-[10px] font-semibold text-zinc-700">
+                              Total Item ({item.convertedCurrency})
+                            </Label>
+                            <div className="mt-0.5 h-8 px-2.5 flex items-center justify-end bg-zinc-100 rounded-md border border-zinc-200 text-xs font-mono font-bold text-zinc-900">
+                              {formatCurrency(item.convertedAmount, item.convertedCurrency)}
+                            </div>
                           </div>
                         </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 );
               })

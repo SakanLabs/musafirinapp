@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
-import { eq, desc, sql } from 'drizzle-orm';
+import { eq, desc, asc, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { invoices, bookings, clients, bookingItems, bookingItemPricingPeriods, clientDeposits, depositTransactions, bookingServiceItems, invoicePayments, transportationInvoices, transportationBookings, serviceOrderInvoices, serviceOrders, customLaInvoices, customLaRequests, muthowifInvoices, muthowifBookings, manualInvoices, manualInvoicePayments, manualInvoiceReceipts, agentRequestInvoices, agentRequests, user } from '../db/schema';
+import { invoices, bookings, clients, bookingItems, bookingItemPricingPeriods, clientDeposits, depositTransactions, bookingServiceItems, invoicePayments, transportationInvoices, transportationBookings, transportationRoutes, serviceOrderInvoices, serviceOrders, customLaInvoices, customLaRequests, muthowifInvoices, muthowifBookings, manualInvoices, manualInvoicePayments, manualInvoiceReceipts, agentRequestInvoices, agentRequests, user } from '../db/schema';
 import { requireAdminOrFinance } from '../middleware/auth';
 import { allocateMergedInvoicePayment, reverseMergedInvoicePayment, type PaymentAllocation } from '../services/MergedInvoicePaymentSync';
 import { generateInvoiceNumber, generateInvoicePDF, generateManualInvoicePDF, generateManualInvoiceReceiptPDF, uploadToMinio, checkFileExistsInMinio, deleteFromMinio } from '../utils/pdf';
@@ -727,7 +727,7 @@ async function fetchInvoiceByTypeAndId(source: MergeInvoiceSource) {
           clientEmail: clients.email,
           hotelName: transportationBookings.customerName,
           city: transportationBookings.status,
-          quantity: sql<number>`COALESCE((SELECT COUNT(*) FROM transportation_routes tr WHERE tr.transportation_booking_id = ${transportationInvoices.transportationBookingId}), 1)::integer`,
+          quantity: sql<number>`1::integer`,
         })
         .from(transportationInvoices)
         .leftJoin(transportationBookings, eq(transportationInvoices.transportationBookingId, transportationBookings.id))
@@ -758,6 +758,7 @@ async function fetchInvoiceByTypeAndId(source: MergeInvoiceSource) {
           groupLeaderName: serviceOrders.groupLeaderName,
           hotelName: serviceOrders.productType,
           city: serviceOrders.status,
+          meta: serviceOrders.meta,
           quantity: sql<number>`COALESCE(${serviceOrders.totalPeople}, 1)::integer`,
         })
         .from(serviceOrderInvoices)
@@ -892,8 +893,10 @@ function buildMergedItemDescription(invoice: any): string {
   if (type === 'service_order') {
     const rawType = String(invoice.productType || invoice.hotelName || '').toLowerCase();
     let name = 'Layanan Service Order';
-    if (rawType.includes('siskopatuh')) {
-      name = 'Layanan Siskopatuh';
+    if (rawType === 'visa_siskopatuh') {
+      name = 'Penerbitan Visa Umrah & SISKOPATUH';
+    } else if (rawType.includes('siskopatuh')) {
+      name = 'Layanan SISKOPATUH';
     } else if (rawType.includes('visa')) {
       name = 'Penerbitan Visa Umrah';
     } else if (rawType.includes('hotel')) {
@@ -955,6 +958,9 @@ function buildMergedItemDescription(invoice: any): string {
 
 // Helper: extract quantity from invoice
 function extractInvoiceQuantity(invoice: any): number {
+  if (invoice.type === 'transportation') {
+    return 1;
+  }
   if (invoice.type === 'service_order') {
     const people = invoice.totalPeople != null ? Number(invoice.totalPeople) : (invoice.quantity != null ? Number(invoice.quantity) : 0);
     return people > 0 ? people : 1;
@@ -988,6 +994,204 @@ function detectInvoiceType(invoiceNumber: string): InvoiceSourceType {
   if (invoiceNumber.startsWith('INV-AR-')) return 'agent_request';
   if (invoiceNumber.startsWith('INV-MAN-') || invoiceNumber.startsWith('INV-MRG-')) return 'manual';
   return 'hotel';
+}
+
+const VEHICLE_TYPE_LABELS: Record<string, string> = {
+  sedan: 'Sedan',
+  suv: 'SUV',
+  van: 'Van',
+  bus: 'Bus',
+  minibus: 'Minibus',
+  staria: 'Hyundai Staria',
+  hiace: 'Toyota Hiace',
+  gmc: 'GMC Yukon',
+  coaster: 'Coaster',
+};
+
+function formatVehicleTypeLabel(vehicleType?: string | null): string {
+  if (!vehicleType) return '';
+  const key = String(vehicleType).toLowerCase();
+  return VEHICLE_TYPE_LABELS[key] || String(vehicleType).toUpperCase();
+}
+
+function formatTransportRoutePickup(pickupDateTime?: Date | string | null): string {
+  if (!pickupDateTime) return '';
+  const d = new Date(pickupDateTime);
+  if (isNaN(d.getTime())) return '';
+  return (
+    d.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }) +
+    ', ' +
+    d.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+  );
+}
+
+interface MergedLineItemPreview {
+  itemKey: string;
+  routeId?: number;
+  description: string;
+  notes: string;
+  quantity: number;
+  originalAmount: string;
+  convertedAmount: string;
+  unitPrice: string;
+}
+
+async function buildTransportationRouteLineItems(params: {
+  bookingId: number;
+  originalInvoiceAmount: number;
+  convertedInvoiceAmount: number;
+  fromCurrency: string;
+  targetCurrency: string;
+  exchangeRate: number;
+  customDescriptions?: Record<string, string>;
+}): Promise<MergedLineItemPreview[]> {
+  const routes = await db
+    .select()
+    .from(transportationRoutes)
+    .where(eq(transportationRoutes.transportationBookingId, params.bookingId))
+    .orderBy(asc(transportationRoutes.pickupDateTime), asc(transportationRoutes.id));
+
+  if (routes.length === 0) return [];
+
+  const routePrices = routes.map((r) => parseFloat(String(r.price)) || 0);
+  const routesSum = routePrices.reduce((sum, p) => sum + p, 0);
+
+  // Only itemize per route when each route has a positive price matching the invoice total
+  const allPositive = routePrices.every((p) => p > 0);
+  if (!allPositive || Math.abs(routesSum - params.originalInvoiceAmount) > 0.05) {
+    return [];
+  }
+
+  const isIdr = params.targetCurrency === 'IDR';
+  const roundAmt = (val: number) => (isIdr ? Math.round(val) : Math.round(val * 100) / 100);
+  const customMap = params.customDescriptions || {};
+
+  let runningConverted = 0;
+
+  return routes.map((route, idx) => {
+    const origAmt = routePrices[idx] || 0;
+    const isLast = idx === routes.length - 1;
+    const convAmt = isLast
+      ? roundAmt(params.convertedInvoiceAmount - runningConverted)
+      : roundAmt(origAmt * params.exchangeRate);
+    runningConverted = roundAmt(runningConverted + convAmt);
+
+    const vehicleLabel = formatVehicleTypeLabel(route.vehicleType);
+    const defaultDesc = vehicleLabel
+      ? `Transportasi (${vehicleLabel}): ${route.originLocation} - ${route.destinationLocation}`
+      : `Transportasi: ${route.originLocation} - ${route.destinationLocation}`;
+
+    const itemKey = String(route.id);
+    const customDesc = customMap[itemKey];
+    const description = (customDesc && customDesc.trim()) || defaultDesc;
+
+    const pickupStr = formatTransportRoutePickup(route.pickupDateTime);
+    const convNote =
+      params.fromCurrency !== params.targetCurrency
+        ? `Original: ${params.fromCurrency} ${origAmt.toLocaleString('en-US', { minimumFractionDigits: 2 })} x Kurs ${params.exchangeRate}`
+        : '';
+    const notes = [pickupStr, convNote].filter(Boolean).join(' | ');
+
+    return {
+      itemKey,
+      routeId: route.id,
+      description,
+      notes,
+      quantity: 1,
+      originalAmount: origAmt.toFixed(2),
+      convertedAmount: convAmt.toFixed(2),
+      unitPrice: convAmt.toFixed(2),
+    };
+  });
+}
+
+function buildServiceOrderLineItems(params: {
+  meta: any;
+  totalPeople: number;
+  originalInvoiceAmount: number;
+  convertedInvoiceAmount: number;
+  fromCurrency: string;
+  targetCurrency: string;
+  exchangeRate: number;
+  customDescriptions?: Record<string, string>;
+}): MergedLineItemPreview[] {
+  const bundleItems: any[] = Array.isArray(params.meta?.bundleItems) ? params.meta.bundleItems : [];
+  if (bundleItems.length <= 1) return [];
+
+  const parsedItems = bundleItems.map((bItem: any) => {
+    const pax = parseInt(String(bItem.pax ?? params.totalPeople ?? 1), 10) || 1;
+    const origUnitPrice = parseFloat(String(bItem.unitPriceUSD ?? 0)) || 0;
+    const origLineTotal =
+      bItem.lineTotalUSD !== undefined
+        ? parseFloat(String(bItem.lineTotalUSD)) || 0
+        : Math.round(origUnitPrice * pax * 100) / 100;
+    return { bItem, pax, origLineTotal };
+  });
+
+  const bundleSum = parsedItems.reduce((sum, item) => sum + item.origLineTotal, 0);
+  if (Math.abs(bundleSum - params.originalInvoiceAmount) > 0.05) {
+    return [];
+  }
+
+  const isIdr = params.targetCurrency === 'IDR';
+  const roundAmt = (val: number) => (isIdr ? Math.round(val) : Math.round(val * 100) / 100);
+  const customMap = params.customDescriptions || {};
+
+  let runningConverted = 0;
+
+  return parsedItems.map(({ bItem, pax, origLineTotal }, idx) => {
+    const isLast = idx === parsedItems.length - 1;
+    const convAmt = isLast
+      ? roundAmt(params.convertedInvoiceAmount - runningConverted)
+      : roundAmt(origLineTotal * params.exchangeRate);
+    runningConverted = roundAmt(runningConverted + convAmt);
+
+    const unitPrice = pax > 0 ? Number((convAmt / pax).toFixed(2)) : convAmt;
+
+    const defaultName =
+      bItem.name ||
+      (bItem.productType === 'siskopatuh'
+        ? 'SISKOPATUH'
+        : bItem.productType === 'brn'
+          ? 'BRN'
+          : 'Visa Umrah');
+
+    const defaultNote =
+      bItem.description ||
+      (bItem.productType === 'siskopatuh'
+        ? 'Pendaftaran SISKOPATUH'
+        : bItem.productType === 'brn'
+          ? 'Booking Reference Number (BRN)'
+          : 'Penerbitan Visa Umrah Elektronik');
+
+    const itemKey = `so-${idx}-${bItem.productType || 'item'}`;
+    const customDesc = customMap[itemKey];
+    const description = (customDesc && customDesc.trim()) || defaultName;
+
+    const convNote =
+      params.fromCurrency !== params.targetCurrency
+        ? `Original: ${params.fromCurrency} ${origLineTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })} x Kurs ${params.exchangeRate}`
+        : '';
+    const notes = [defaultNote, convNote].filter(Boolean).join(' | ');
+
+    return {
+      itemKey,
+      description,
+      notes,
+      quantity: pax,
+      originalAmount: origLineTotal.toFixed(2),
+      convertedAmount: convAmt.toFixed(2),
+      unitPrice: unitPrice.toFixed(2),
+    };
+  });
 }
 
 // Helper: convert amount to target currency
@@ -1261,9 +1465,35 @@ invoiceRoutes.post('/merge/preview', requireAdminOrFinance, async (c) => {
       const cleanDescription = (sel.description && String(sel.description).trim()) || buildMergedItemDescription(invoice);
       const defaultQty = extractInvoiceQuantity(invoice);
       const selQty = sel.quantity != null ? Number(sel.quantity) : 0;
-      const quantity = selQty > 0 ? selQty : defaultQty;
+      const quantity = invoice.type === 'transportation' ? 1 : (selQty > 0 ? selQty : defaultQty);
       const unitPrice = Number((convertedAmount / quantity).toFixed(2));
       const originalUnitPrice = Number((originalAmount / quantity).toFixed(2));
+
+      const customLineItemDescs = sel.lineItemDescriptions || sel.routeDescriptions;
+
+      let lineItems: MergedLineItemPreview[] | undefined;
+      if (invoice.type === 'transportation' && invoice.bookingId) {
+        lineItems = await buildTransportationRouteLineItems({
+          bookingId: Number(invoice.bookingId),
+          originalInvoiceAmount: originalAmount,
+          convertedInvoiceAmount: convertedAmount,
+          fromCurrency,
+          targetCurrency: to,
+          exchangeRate,
+          customDescriptions: customLineItemDescs,
+        });
+      } else if (invoice.type === 'service_order') {
+        lineItems = buildServiceOrderLineItems({
+          meta: (invoice as any).meta,
+          totalPeople: Number((invoice as any).totalPeople || invoice.quantity || 1),
+          originalInvoiceAmount: originalAmount,
+          convertedInvoiceAmount: convertedAmount,
+          fromCurrency,
+          targetCurrency: to,
+          exchangeRate,
+          customDescriptions: customLineItemDescs,
+        });
+      }
 
       items.push({
         invoiceId: invoice.id,
@@ -1282,6 +1512,7 @@ invoiceRoutes.post('/merge/preview', requireAdminOrFinance, async (c) => {
         clientName,
         bookingCode: invoice.bookingCode,
         status: invoice.status,
+        ...(lineItems && lineItems.length > 0 ? { lineItems } : {}),
       });
     }
 
@@ -1372,18 +1603,58 @@ invoiceRoutes.post('/merge', requireAdminOrFinance, async (c) => {
       const cleanDescription = (sel.description && String(sel.description).trim()) || buildMergedItemDescription(invoice);
       const defaultQty = extractInvoiceQuantity(invoice);
       const selQty = sel.quantity != null ? Number(sel.quantity) : 0;
-      const quantity = selQty > 0 ? selQty : defaultQty;
+      const quantity = invoice.type === 'transportation' ? 1 : (selQty > 0 ? selQty : defaultQty);
       const unitPrice = Number((convertedAmount / quantity).toFixed(2));
 
-      mergedItems.push({
-        description: cleanDescription,
-        quantity,
-        unitPrice,
-        subtotal: convertedAmount,
-        notes: fromCurrency !== to
-          ? `Original: ${fromCurrency} ${originalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} × Kurs ${exchangeRate}`
-          : '',
-      });
+      const customLineItemDescs = sel.lineItemDescriptions || sel.routeDescriptions;
+
+      let expandedLineItems: MergedLineItemPreview[] = [];
+      if (invoice.type === 'transportation' && invoice.bookingId) {
+        expandedLineItems = await buildTransportationRouteLineItems({
+          bookingId: Number(invoice.bookingId),
+          originalInvoiceAmount: originalAmount,
+          convertedInvoiceAmount: convertedAmount,
+          fromCurrency,
+          targetCurrency: to,
+          exchangeRate,
+          customDescriptions: customLineItemDescs,
+        });
+      } else if (invoice.type === 'service_order') {
+        expandedLineItems = buildServiceOrderLineItems({
+          meta: (invoice as any).meta,
+          totalPeople: Number((invoice as any).totalPeople || invoice.quantity || 1),
+          originalInvoiceAmount: originalAmount,
+          convertedInvoiceAmount: convertedAmount,
+          fromCurrency,
+          targetCurrency: to,
+          exchangeRate,
+          customDescriptions: customLineItemDescs,
+        });
+      }
+
+      if (expandedLineItems.length > 0) {
+        for (const subItem of expandedLineItems) {
+          const subSubtotal = parseFloat(subItem.convertedAmount) || 0;
+          const subUnitPrice = parseFloat(subItem.unitPrice) || subSubtotal;
+          mergedItems.push({
+            description: subItem.description,
+            quantity: subItem.quantity,
+            unitPrice: subUnitPrice,
+            subtotal: subSubtotal,
+            notes: subItem.notes,
+          });
+        }
+      } else {
+        mergedItems.push({
+          description: cleanDescription,
+          quantity,
+          unitPrice,
+          subtotal: convertedAmount,
+          notes: fromCurrency !== to
+            ? `Original: ${fromCurrency} ${originalAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })} × Kurs ${exchangeRate}`
+            : '',
+        });
+      }
 
       sourceInvoices.push({
         invoiceId: invoice.id,
