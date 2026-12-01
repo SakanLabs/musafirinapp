@@ -197,6 +197,19 @@ export interface MergeInvoiceSourceItem {
   number?: string;
   description?: string;
   quantity?: number;
+  routeDescriptions?: Record<string, string>;
+  lineItemDescriptions?: Record<string, string>;
+}
+
+export interface MergeInvoiceLineItemPreview {
+  itemKey: string;
+  routeId?: number;
+  description: string;
+  notes: string;
+  quantity: number;
+  originalAmount: string;
+  convertedAmount: string;
+  unitPrice: string;
 }
 
 export interface MergeInvoiceItemPreview {
@@ -216,6 +229,7 @@ export interface MergeInvoiceItemPreview {
   clientName: string;
   bookingCode?: string;
   status: string;
+  lineItems?: MergeInvoiceLineItemPreview[];
 }
 
 export interface MergeInvoicePreviewData {
