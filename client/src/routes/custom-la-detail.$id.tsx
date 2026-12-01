@@ -148,7 +148,37 @@ Silakan hubungi kami jika ada penyesuaian yang ingin dilakukan.`
     ? totals.totalTransport
     : linkedTransportTotal
 
-  const effectiveGrandTotal = Number(request.totalAmountSAR) || totals.grandTotal || 0
+  const getServiceOrderSAR = (so: any): number => {
+    const sar = Number(so?.totalPriceSAR ?? so?.totalAmount ?? 0)
+    if (!isNaN(sar) && sar > 0) return sar
+    const usd = Number(so?.totalPriceUSD ?? 0)
+    const rate = Number(so?.exchangeRateToSAR ?? 3.75) || 3.75
+    return !isNaN(usd) && usd > 0 ? +(usd * rate).toFixed(2) : 0
+  }
+
+  const linkedVisaTotal = request.linkedServiceOrders?.reduce((sum, so) => sum + getServiceOrderSAR(so), 0) || 0
+  const effectiveVisaTotal = (totals.totalVisa && totals.totalVisa > 0)
+    ? Number(totals.totalVisa)
+    : (totals.visaTotal && totals.visaTotal > 0)
+      ? Number(totals.visaTotal)
+      : linkedVisaTotal
+
+  const rawHandlingSubTotal = Number(totals.subTotalHandling || 0)
+  const effectiveHandlingTotal = totals.totalVisa !== undefined
+    ? Math.max(0, rawHandlingSubTotal)
+    : Math.max(0, rawHandlingSubTotal - (totals.totalTransport || 0))
+
+  // Detect legacy LA requests where linked visa was omitted from baseTotal / totalAmountSAR
+  const savedGrandTotal = Number(request.totalAmountSAR) || Number(totals.grandTotal) || 0
+  const expectedBaseWithoutVisa = totalHotelCombined + effectiveTransportTotal + effectiveHandlingTotal
+  const visaOmittedFromSavedTotal =
+    effectiveVisaTotal > 0 &&
+    totals.baseTotal !== undefined &&
+    Math.abs(Number(totals.baseTotal) - expectedBaseWithoutVisa) < 1
+
+  const effectiveGrandTotal = visaOmittedFromSavedTotal
+    ? savedGrandTotal + effectiveVisaTotal
+    : (savedGrandTotal > 0 ? savedGrandTotal : expectedBaseWithoutVisa + effectiveVisaTotal)
 
   const makkahNights = rooms.makkah?.nights || 0
   const madinahNights = rooms.madinah?.nights || 0
@@ -627,7 +657,7 @@ Silakan hubungi kami jika ada penyesuaian yang ingin dilakukan.`
                         <div>
                           <p className="font-bold text-zinc-900 text-xs">Visa</p>
                           <p className="text-[10px] text-zinc-500 mt-1 flex items-center gap-1.5">
-                            {so.number} • {so.totalPax} Pax
+                            {so.number} • {(so as any).totalPeople ?? so.totalPax ?? 0} Pax • {formatCurrency(getServiceOrderSAR(so), 'SAR')}
                             <Badge variant="outline" className="text-[8px] font-bold py-0 px-1 bg-zinc-50 text-zinc-600 rounded capitalize">{so.status}</Badge>
                           </p>
                         </div>
@@ -679,8 +709,12 @@ Silakan hubungi kami jika ada penyesuaian yang ingin dilakukan.`
                       <span className="font-semibold text-zinc-900">{formatCurrency(effectiveTransportTotal, 'SAR')}</span>
                     </div>
                     <div className="flex justify-between items-center text-xs font-semibold text-zinc-600 uppercase tracking-wider">
+                      <span>Total Visa &amp; Layanan</span>
+                      <span className="font-semibold text-zinc-900">{formatCurrency(effectiveVisaTotal, 'SAR')}</span>
+                    </div>
+                    <div className="flex justify-between items-center text-xs font-semibold text-zinc-600 uppercase tracking-wider">
                       <span>Layanan Tambahan</span>
-                      <span className="font-semibold text-zinc-900">{formatCurrency((totals.subTotalHandling || 0) - (totals.totalTransport || 0), 'SAR')}</span>
+                      <span className="font-semibold text-zinc-900">{formatCurrency(effectiveHandlingTotal, 'SAR')}</span>
                     </div>
                     <div className="flex justify-between items-center text-xs font-bold text-[#b45309] uppercase tracking-wider">
                       <span>Profit ({meta.profitType === 'percentage' ? `${meta.profitValue}%` : 'Fixed Amount'})</span>
