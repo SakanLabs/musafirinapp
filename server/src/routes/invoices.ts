@@ -1194,6 +1194,8 @@ function buildServiceOrderLineItems(params: {
   });
 }
 
+const SAR_PER_USD = 3.75;
+
 // Helper: convert amount to target currency
 async function convertToTargetCurrency(
   amount: number,
@@ -1248,20 +1250,14 @@ async function convertToTargetCurrency(
     exchangeRates[key] = rate;
     return { convertedAmount: Math.round(amount * rate * 100) / 100, exchangeRate: rate };
   }
-  // SAR <-> USD: convert via IDR
+  // SAR <-> USD: fixed peg, 1 USD = 3.75 SAR
   if (from === 'SAR' && to === 'USD') {
-    const { getCurrentSarToIdrRate, getCurrentUsdToIdrRate } = await import('../services/ExchangeRateService');
-    const sarRate = await getCurrentSarToIdrRate();
-    const usdRate = await getCurrentUsdToIdrRate();
-    const rate = sarRate.rate / usdRate.rate;
+    const rate = 1 / SAR_PER_USD;
     exchangeRates[key] = rate;
     return { convertedAmount: Math.round(amount * rate * 100) / 100, exchangeRate: rate };
   }
   if (from === 'USD' && to === 'SAR') {
-    const { getCurrentSarToIdrRate, getCurrentUsdToIdrRate } = await import('../services/ExchangeRateService');
-    const sarRate = await getCurrentSarToIdrRate();
-    const usdRate = await getCurrentUsdToIdrRate();
-    const rate = usdRate.rate / sarRate.rate;
+    const rate = SAR_PER_USD;
     exchangeRates[key] = rate;
     return { convertedAmount: Math.round(amount * rate * 100) / 100, exchangeRate: rate };
   }
