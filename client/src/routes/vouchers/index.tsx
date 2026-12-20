@@ -1,13 +1,14 @@
+import { useMemo, useState } from "react"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { DataTable, Column } from "@/components/ui/data-table"
+import { ListToolbar } from "@/components/ui/list-toolbar"
 import { Button } from "@/components/ui/button"
 import { 
   Ticket,
   Download,
   Eye,
   Plus,
-  Filter,
   Share,
   Loader2
 } from "lucide-react"
@@ -21,6 +22,33 @@ export const Route = createFileRoute("/vouchers/")({
 function VouchersPage() {
   // Fetch vouchers using TanStack Query
   const { data: vouchers = [], isLoading, error } = useVouchers()
+  const [searchQuery, setSearchQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState("all")
+
+  const filteredVouchers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const now = new Date()
+    return (vouchers || []).filter((v) => {
+      const matchesSearch =
+        !q ||
+        (v.number || "").toLowerCase().includes(q) ||
+        (v.guestName || "").toLowerCase().includes(q) ||
+        (v.hotelName || "").toLowerCase().includes(q)
+      const checkOutDate = v.checkOut ? new Date(v.checkOut) : null
+      const isUsed = checkOutDate ? checkOutDate < now : false
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "active" && !isUsed) ||
+        (statusFilter === "used" && isUsed)
+      return matchesSearch && matchesStatus
+    })
+  }, [vouchers, searchQuery, statusFilter])
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "all"
+  const resetFilters = () => {
+    setSearchQuery("")
+    setStatusFilter("all")
+  }
 
   // Calculate nights between check-in and check-out
   const calculateNights = (checkIn: string, checkOut: string) => {
@@ -161,13 +189,6 @@ function VouchersPage() {
       actions={
         <div className="flex items-center space-x-2.5">
           <Button 
-            variant="outline"
-            className="h-9 px-4 border-[#e5e7eb] text-zinc-700 hover:bg-gray-50 hover:text-black flex items-center rounded-md font-semibold text-xs bg-white shadow-none"
-          >
-            <Filter className="h-4 w-4 mr-2" />
-            Filter
-          </Button>
-          <Button 
             className="bg-[#111111] hover:bg-[#242424] text-white h-9 px-4 rounded-md text-xs font-semibold transition-colors border border-transparent shadow-none"
             asChild
           >
@@ -222,6 +243,32 @@ function VouchersPage() {
         </div>
       </div>
 
+      {/* Search & Filter Toolbar */}
+      <ListToolbar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari nomor voucher, nama tamu, atau nama hotel..."
+        filters={[
+          {
+            key: "status",
+            label: "Filter Status",
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { value: "all", label: "Status: Semua" },
+              { value: "active", label: "Voucher Aktif" },
+              { value: "used", label: "Sudah Digunakan" },
+            ],
+          },
+        ]}
+        hasActiveFilters={hasActiveFilters}
+        onReset={resetFilters}
+        filteredCount={filteredVouchers.length}
+        totalCount={vouchers?.length || 0}
+        itemLabel="voucher"
+        className="mb-4"
+      />
+
       {/* Vouchers Table Container */}
       <div className="overflow-hidden border border-[#e5e7eb] rounded-xl bg-white shadow-none">
         <div className="px-6 py-4 border-b border-[#e5e7eb] bg-white">
@@ -238,9 +285,10 @@ function VouchersPage() {
           </div>
         ) : (
           <DataTable
-            data={vouchers || []}
+            data={filteredVouchers}
             columns={voucherColumns}
-            emptyMessage="No vouchers found"
+            itemLabel="voucher"
+            emptyMessage={hasActiveFilters ? "Tidak ada voucher yang sesuai filter." : "No vouchers found"}
             noCard={true}
           />
         )}

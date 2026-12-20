@@ -1,7 +1,9 @@
+import { useMemo, useState } from "react"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { DataTable, Column } from "@/components/ui/data-table"
+import { ListToolbar } from "@/components/ui/list-toolbar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Plus, Eye, Edit, Trash2, Loader2 } from "lucide-react"
@@ -17,6 +19,32 @@ function ServiceOrdersPage() {
   const { data, isLoading } = useServiceOrders()
   const orders: ServiceOrderListItem[] = data ?? []
   const deleteServiceOrder = useDeleteServiceOrder()
+
+  const [searchQuery, setSearchQuery] = useState("")
+  const [productFilter, setProductFilter] = useState("all")
+  const [statusFilter, setStatusFilter] = useState("all")
+
+  const filteredOrders = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return orders.filter((so) => {
+      const matchesSearch =
+        !q ||
+        so.number?.toLowerCase().includes(q) ||
+        so.clientName?.toLowerCase().includes(q) ||
+        so.groupLeaderName?.toLowerCase().includes(q) ||
+        formatServiceProductLabel(so.productType).toLowerCase().includes(q)
+      const matchesProduct = productFilter === "all" || so.productType === productFilter
+      const matchesStatus = statusFilter === "all" || so.status?.toLowerCase() === statusFilter
+      return matchesSearch && matchesProduct && matchesStatus
+    })
+  }, [orders, searchQuery, productFilter, statusFilter])
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || productFilter !== "all" || statusFilter !== "all"
+  const resetFilters = () => {
+    setSearchQuery("")
+    setProductFilter("all")
+    setStatusFilter("all")
+  }
 
   const handleEdit = (serviceOrderId: string) => {
     navigate({ to: `/service-order-edit/${serviceOrderId}` })
@@ -151,14 +179,56 @@ function ServiceOrdersPage() {
         </Link>
       }
     >
-      <div className="overflow-hidden border border-[#e5e7eb] rounded-xl bg-white shadow-none">
-        <DataTable<ServiceOrderListItem>
-          data={orders}
-          columns={columns}
-          loading={isLoading}
-          emptyMessage="No visa orders found"
-          noCard={true}
+      <div className="space-y-4">
+        <ListToolbar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Cari nomor visa, nama client, group leader, atau layanan..."
+          filters={[
+            {
+              key: "productType",
+              label: "Filter Layanan",
+              value: productFilter,
+              onChange: setProductFilter,
+              options: [
+                { value: "all", label: "Layanan: Semua" },
+                { value: "visa_umrah", label: "Visa Umrah" },
+                { value: "siskopatuh", label: "SISKOPATUH" },
+                { value: "visa_siskopatuh", label: "Visa & SISKOPATUH" },
+              ],
+            },
+            {
+              key: "status",
+              label: "Filter Status",
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: [
+                { value: "all", label: "Status: Semua" },
+                { value: "draft", label: "Draft" },
+                { value: "submitted", label: "Submitted" },
+                { value: "partially_paid", label: "Partially Paid" },
+                { value: "paid", label: "Paid" },
+                { value: "cancelled", label: "Cancelled" },
+              ],
+            },
+          ]}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+          filteredCount={filteredOrders.length}
+          totalCount={orders.length}
+          itemLabel="pesanan visa"
         />
+
+        <div className="overflow-hidden border border-[#e5e7eb] rounded-xl bg-white shadow-none">
+          <DataTable<ServiceOrderListItem>
+            data={filteredOrders}
+            columns={columns}
+            loading={isLoading}
+            itemLabel="pesanan visa"
+            emptyMessage={hasActiveFilters ? "Tidak ada pesanan visa yang sesuai filter." : "No visa orders found"}
+            noCard={true}
+          />
+        </div>
       </div>
     </PageLayout>
   )

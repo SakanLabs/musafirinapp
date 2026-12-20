@@ -1,18 +1,17 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { useState, useEffect } from "react";
 import { apiClient } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { ListToolbar } from "@/components/ui/list-toolbar";
+import { Pagination } from "@/components/ui/pagination";
 import { authService } from "@/lib/auth";
 import {
-  Search,
   ClipboardList,
   Loader2,
   Eye,
-  ChevronDown,
 } from "lucide-react";
 
 export const Route = createFileRoute("/agent-requests-admin")({
@@ -91,6 +90,8 @@ function AdminAgentRequestsPage() {
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState("");
   const [filterServiceType, setFilterServiceType] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     loadRequests();
@@ -128,6 +129,22 @@ function AdminAgentRequestsPage() {
     );
   });
 
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(1);
+  }, [currentPage, totalPages]);
+
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRequests = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  const hasActiveFilters = Boolean(search.trim()) || Boolean(filterStatus) || Boolean(filterServiceType);
+  const resetFilters = () => {
+    setSearch("");
+    setFilterStatus("");
+    setFilterServiceType("");
+    setCurrentPage(1);
+  };
+
   const formatDate = (dateStr: string) => {
     return new Date(dateStr).toLocaleDateString("id-ID", {
       day: "numeric",
@@ -148,43 +165,41 @@ function AdminAgentRequestsPage() {
     >
       <div className="space-y-4">
         {/* Filters */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <Input
-              placeholder="Cari nomor request, agent, atau judul..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="pl-10 h-9 text-sm border-[#e5e7eb] rounded-md"
-            />
-          </div>
-          <div className="flex gap-2">
-            <div className="relative">
-              <select
-                value={filterServiceType}
-                onChange={(e) => setFilterServiceType(e.target.value)}
-                className="h-9 px-3 pr-8 text-xs font-medium border border-[#e5e7eb] rounded-md bg-white text-[#111111] appearance-none cursor-pointer focus:ring-1 focus:ring-[#111111] focus:border-[#111111] outline-none"
-              >
-                {serviceTypeOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-              <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400 pointer-events-none" />
-            </div>
-            <div className="relative">
-              <select
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
-                className="h-9 px-3 pr-8 text-xs font-medium border border-[#e5e7eb] rounded-md bg-white text-[#111111] appearance-none cursor-pointer focus:ring-1 focus:ring-[#111111] focus:border-[#111111] outline-none"
-              >
-                {statusOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                ))}
-              </select>
-              <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-gray-400 pointer-events-none" />
-            </div>
-          </div>
-        </div>
+        <ListToolbar
+          searchValue={search}
+          onSearchChange={(val) => {
+            setSearch(val);
+            setCurrentPage(1);
+          }}
+          searchPlaceholder="Cari nomor request, agent, email, atau judul..."
+          filters={[
+            {
+              key: "serviceType",
+              label: "Filter Layanan",
+              value: filterServiceType,
+              onChange: (val) => {
+                setFilterServiceType(val);
+                setCurrentPage(1);
+              },
+              options: serviceTypeOptions,
+            },
+            {
+              key: "status",
+              label: "Filter Status",
+              value: filterStatus,
+              onChange: (val) => {
+                setFilterStatus(val);
+                setCurrentPage(1);
+              },
+              options: statusOptions,
+            },
+          ]}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+          filteredCount={filtered.length}
+          totalCount={requests.length}
+          itemLabel="agent request"
+        />
 
         {/* Request List */}
         {loading ? (
@@ -213,7 +228,7 @@ function AdminAgentRequestsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e5e7eb]">
-                {filtered.map((req) => {
+                {paginatedRequests.map((req) => {
                   const sc = statusConfig[req.status] || statusConfig.draft;
                   return (
                     <tr key={req.id} className="hover:bg-[#f8f9fa] transition-colors">
@@ -258,6 +273,17 @@ function AdminAgentRequestsPage() {
                 })}
               </tbody>
             </table>
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              total={filtered.length}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              itemLabel="agent request"
+            />
           </div>
         )}
       </div>

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
-import { eq, desc, sql } from 'drizzle-orm';
+import { eq, desc, asc, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { receipts, bookings, clients, invoices, transportationReceipts, transportationInvoices, transportationBookings, serviceOrderReceipts, serviceOrderInvoices, serviceOrders, customLaReceipts, customLaInvoices, customLaRequests, muthowifReceipts, muthowifInvoices, muthowifBookings, manualInvoiceReceipts, manualInvoices } from '../db/schema';
+import { receipts, bookings, clients, invoices, transportationReceipts, transportationInvoices, transportationBookings, serviceOrderReceipts, serviceOrderInvoices, serviceOrders, customLaReceipts, customLaInvoices, customLaRequests, muthowifReceipts, muthowifInvoices, muthowifBookings, manualInvoiceReceipts, manualInvoicePayments, manualInvoices } from '../db/schema';
 import { requireAdminOrFinance } from '../middleware/auth';
 import { ReceiptService } from '../services/ReceiptService';
 import { notificationService } from '../services/NotificationService';
@@ -603,6 +603,83 @@ const serveReceiptPdfByNumber = async (c: any) => {
             const pdfBuffer = await generateManualInvoiceReceiptPDF(manRec, manInv);
             pdfUrl = await uploadToMinio(`receipts/${receiptNumber}.pdf`, pdfBuffer, 'application/pdf');
             await db.update(manualInvoiceReceipts).set({ pdfUrl }).where(eq(manualInvoiceReceipts.id, manRec.id));
+          }
+        }
+      } else if (receiptNumber.startsWith('RCP-MAN-')) {
+        // Fallback: payment was recorded with autoGenerateReceipt = false, so generate & persist on demand
+        const [paymentRow] = await db
+          .select()
+          .from(manualInvoicePayments)
+          .where(sql`${manualInvoicePayments.meta} ->> 'receiptNumber' = ${receiptNumber}`)
+          .limit(1);
+
+        if (paymentRow) {
+          const [manInv] = await db
+            .select()
+            .from(manualInvoices)
+            .where(eq(manualInvoices.id, paymentRow.manualInvoiceId))
+            .limit(1);
+
+          if (manInv) {
+            const allPayments = await db
+              .select()
+              .from(manualInvoicePayments)
+              .where(eq(manualInvoicePayments.manualInvoiceId, manInv.id))
+              .orderBy(asc(manualInvoicePayments.paidAt), asc(manualInvoicePayments.id));
+
+            const totalAmount = parseFloat(manInv.amount) || 0;
+            let cumulativePaid = 0;
+            let terminIndex = 1;
+            for (const [idx, p] of allPayments.entries()) {
+              cumulativePaid += parseFloat(p.amount) || 0;
+              if (p.id === paymentRow.id) {
+                terminIndex = idx + 1;
+                break;
+              }
+            }
+            const balanceDue = Math.max(0, totalAmount - cumulativePaid);
+            const pMeta = (paymentRow.meta as any) || {};
+
+            let clientRow: any = null;
+            if (manInv.clientId) {
+              const [cRow] = await db.select().from(clients).where(eq(clients.id, manInv.clientId)).limit(1);
+              clientRow = cRow || null;
+            }
+
+            const newReceiptData = {
+              manualInvoiceId: manInv.id,
+              paymentId: paymentRow.id,
+              number: receiptNumber,
+              totalAmount: totalAmount.toString(),
+              paidAmount: paymentRow.amount,
+              balanceDue: balanceDue.toString(),
+              currency: paymentRow.currency || manInv.currency || 'SAR',
+              issueDate: paymentRow.paidAt || new Date(),
+              payerName: manInv.clientName,
+              payerEmail: manInv.clientEmail || null,
+              payerPhone: manInv.clientPhone || null,
+              payerAddress: manInv.clientAddress || null,
+              pdfUrl: '',
+              meta: {
+                termin: pMeta.termin ?? terminIndex,
+                terminLabel: pMeta.terminLabel || `Termin #${terminIndex}`,
+                referenceNumber: paymentRow.referenceNumber,
+                paymentMethod: paymentRow.method,
+                description: pMeta.description || null,
+                idrAmount: pMeta.idrAmount,
+                exchangeRate: pMeta.exchangeRate,
+              },
+            };
+
+            const { generateManualInvoiceReceiptPDF, uploadToMinio } = await import('../utils/pdf');
+            const pdfBuffer = await generateManualInvoiceReceiptPDF(newReceiptData, manInv, clientRow);
+            pdfUrl = await uploadToMinio(`receipts/${receiptNumber}.pdf`, pdfBuffer, 'application/pdf');
+            newReceiptData.pdfUrl = pdfUrl;
+
+            await db
+              .insert(manualInvoiceReceipts)
+              .values(newReceiptData)
+              .onConflictDoNothing({ target: manualInvoiceReceipts.number });
           }
         }
       }

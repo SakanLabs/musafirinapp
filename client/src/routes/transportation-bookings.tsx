@@ -1,11 +1,12 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { useState } from "react";
-import { Plus, Search, Filter, Eye, Edit, FileText, Receipt, Loader2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Eye, Edit, FileText, Receipt, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ListToolbar } from "@/components/ui/list-toolbar";
+import { Pagination } from "@/components/ui/pagination";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { authService } from "@/lib/auth";
@@ -26,6 +27,9 @@ function TransportationBookingsPage() {
   const navigate = useNavigate();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [paymentFilter, setPaymentFilter] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const { data: transportationBookings = [], isLoading, error } = useTransportationBookings();
 
@@ -44,16 +48,46 @@ function TransportationBookingsPage() {
     }
   };
 
-  const filteredBookings = transportationBookings.filter((booking) => {
-    const matchesSearch =
-      booking.number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      booking.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      booking.customerPhone.includes(searchTerm);
+  const filteredBookings = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return transportationBookings.filter((booking) => {
+      const routeText = (booking.routes || [])
+        .map((r) => `${r.originLocation} ${r.destinationLocation} ${r.vehicleType}`)
+        .join(" ")
+        .toLowerCase();
+      const matchesSearch =
+        !q ||
+        booking.number.toLowerCase().includes(q) ||
+        booking.customerName.toLowerCase().includes(q) ||
+        (booking.customerPhone || "").toLowerCase().includes(q) ||
+        routeText.includes(q);
 
-    const matchesStatus = statusFilter === "all" || booking.status === statusFilter;
+      const matchesStatus = statusFilter === "all" || booking.status === statusFilter;
+      const effectivePaymentStatus = booking.paymentStatus || "unpaid";
+      const matchesPayment = paymentFilter === "all" || effectivePaymentStatus === paymentFilter;
 
-    return matchesSearch && matchesStatus;
-  });
+      return matchesSearch && matchesStatus && matchesPayment;
+    });
+  }, [transportationBookings, searchTerm, statusFilter, paymentFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / pageSize));
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(1);
+  }, [currentPage, totalPages]);
+
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedBookings = filteredBookings.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize
+  );
+
+  const hasActiveFilters = Boolean(searchTerm.trim()) || statusFilter !== "all" || paymentFilter !== "all";
+  const resetFilters = () => {
+    setSearchTerm("");
+    setStatusFilter("all");
+    setPaymentFilter("all");
+    setCurrentPage(1);
+  };
 
   const actions = (
     <Button
@@ -74,35 +108,52 @@ function TransportationBookingsPage() {
       <div className="space-y-6">
 
         {/* Filters */}
-        <Card className="p-4 border border-[#e5e7eb] rounded-xl bg-white shadow-none">
-          <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex-1">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                <Input
-                  placeholder="Cari berdasarkan nomor booking, nama, atau telepon..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-10 h-10 border-[#e5e7eb] rounded-md focus-visible:ring-[#111111] focus-visible:border-[#111111]"
-                />
-              </div>
-            </div>
-            <div className="flex items-center space-x-2">
-              <Filter className="h-4 w-4 text-zinc-500" />
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="h-10 px-3 border border-[#e5e7eb] rounded-md focus:border-[#111111] focus:ring-1 focus:ring-[#111111] bg-white text-sm text-zinc-800"
-              >
-                <option value="all">Semua Status</option>
-                <option value="pending">Pending</option>
-                <option value="confirmed">Confirmed</option>
-                <option value="completed">Completed</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            </div>
-          </div>
-        </Card>
+        <ListToolbar
+          searchValue={searchTerm}
+          onSearchChange={(val) => {
+            setSearchTerm(val);
+            setCurrentPage(1);
+          }}
+          searchPlaceholder="Cari berdasarkan nomor booking, nama, telepon, atau rute..."
+          filters={[
+            {
+              key: "status",
+              label: "Filter Status",
+              value: statusFilter,
+              onChange: (val) => {
+                setStatusFilter(val);
+                setCurrentPage(1);
+              },
+              options: [
+                { value: "all", label: "Status: Semua" },
+                { value: "pending", label: "Pending" },
+                { value: "confirmed", label: "Confirmed" },
+                { value: "completed", label: "Completed" },
+                { value: "cancelled", label: "Cancelled" },
+              ],
+            },
+            {
+              key: "paymentStatus",
+              label: "Filter Pembayaran",
+              value: paymentFilter,
+              onChange: (val) => {
+                setPaymentFilter(val);
+                setCurrentPage(1);
+              },
+              options: [
+                { value: "all", label: "Bayar: Semua" },
+                { value: "paid", label: "Lunas" },
+                { value: "partial", label: "Sebagian" },
+                { value: "unpaid", label: "Belum Bayar" },
+              ],
+            },
+          ]}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+          filteredCount={filteredBookings.length}
+          totalCount={transportationBookings.length}
+          itemLabel="pemesanan transportasi"
+        />
 
         {/* Bookings List */}
         <div className="space-y-4">
@@ -122,7 +173,7 @@ function TransportationBookingsPage() {
               <p className="text-zinc-400 text-sm italic">Tidak ada pemesanan transportasi yang ditemukan.</p>
             </Card>
           ) : (
-            filteredBookings.map((booking) => (
+            paginatedBookings.map((booking) => (
               <Card key={booking.id} className="p-6 border border-[#e5e7eb] rounded-xl shadow-none bg-white hover:border-[#111111] transition-all duration-200">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div className="flex-1">
@@ -275,6 +326,23 @@ function TransportationBookingsPage() {
             ))
           )}
         </div>
+
+        {!isLoading && !error && filteredBookings.length > 0 && (
+          <div className="border border-[#e5e7eb] rounded-xl overflow-hidden bg-white">
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              total={filteredBookings.length}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              itemLabel="pemesanan transportasi"
+              className="border-t-0"
+            />
+          </div>
+        )}
       </div>
     </PageLayout>
   );

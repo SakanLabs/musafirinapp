@@ -628,6 +628,7 @@ function BookingsPage() {
           <DataTable
             data={filteredBookings}
             columns={bookingColumns}
+            itemLabel="pemesanan"
             noCard={true}
             emptyMessage={hasActiveFilters ? "Tidak ada pemesanan yang sesuai dengan filter pencarian." : "No bookings records registered on the system."}
           />
