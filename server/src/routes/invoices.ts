@@ -2199,6 +2199,7 @@ invoiceRoutes.post('/manual/:id/pay', requireAdminOrFinance, async (c) => {
           method,
           referenceNumber: paymentRecord!.referenceNumber || `PAY-${Date.now()}`,
           paidAt: paymentRecord!.paidAt,
+          isMergedPaidFull: isPaidFull,
         });
 
         await tx
@@ -2469,6 +2470,10 @@ invoiceRoutes.put('/manual/:id/payments/:paymentId', requireAdminOrFinance, asyn
     if (updateData.amount && parseFloat(updateData.amount) !== parseFloat(payment.amount) && previousAllocations.length > 0) {
       const invoiceMeta: any = invoice.meta || {};
       const otherAllocations: PaymentAllocation[] = (invoiceMeta.paymentAllocations || []).filter((a: any) => a.paymentId !== paymentId);
+      const currentAllPayments = await db.select().from(manualInvoicePayments).where(eq(manualInvoicePayments.manualInvoiceId, id));
+      const editedPaidTotal = currentAllPayments.reduce((s, p) => s + (parseFloat(p.amount || '0') || 0), 0);
+      const editedInvoiceTotal = parseFloat(invoice.amount || '0');
+      const isMergedPaidFull = editedPaidTotal >= editedInvoiceTotal && editedInvoiceTotal > 0;
 
       await db.transaction(async (tx) => {
         await reverseMergedInvoicePayment(tx, { mergedPaymentId: paymentId, allocations: previousAllocations });
@@ -2481,6 +2486,7 @@ invoiceRoutes.put('/manual/:id/payments/:paymentId', requireAdminOrFinance, asyn
           method: updateData.method || payment.method || 'bank_transfer',
           referenceNumber: updateData.referenceNumber ?? payment.referenceNumber ?? `PAY-${Date.now()}`,
           paidAt: updateData.paidAt || payment.paidAt,
+          isMergedPaidFull,
         });
 
         await tx.update(manualInvoicePayments)
@@ -3187,16 +3193,49 @@ invoiceRoutes.post('/:invoiceId/pay', requireAdminOrFinance, async (c) => {
             })
             .returning();
 
+          // Merged invoice: forward the payment to each source invoice so every child invoice & booking syncs automatically
+          const invoiceMeta: any = manualInv.meta || {};
+          let allocations: PaymentAllocation[] = [];
+          if (invoiceMeta.isMerged && Array.isArray(invoiceMeta.sourceInvoices) && invoiceMeta.sourceInvoices.length > 0) {
+            const priorAllocations: PaymentAllocation[] = Array.isArray(invoiceMeta.paymentAllocations) ? invoiceMeta.paymentAllocations : [];
+            allocations = await allocateMergedInvoicePayment(tx, {
+              mergedInvoiceNumber: manualInv.number,
+              mergedPaymentId: paymentRecord!.id,
+              sourceInvoices: invoiceMeta.sourceInvoices,
+              priorAllocations,
+              amount: effectivePayAmount,
+              method,
+              referenceNumber: paymentRecord!.referenceNumber || `PAY-${Date.now()}`,
+              paidAt: paymentRecord!.paidAt,
+              isMergedPaidFull: isPaidFull,
+            });
+
+            await tx
+              .update(manualInvoicePayments)
+              .set({ meta: { ...(paymentRecord!.meta as any), allocations } })
+              .where(eq(manualInvoicePayments.id, paymentRecord!.id));
+          }
+
           await tx
             .update(manualInvoices)
             .set({
               paidAmount: newPaidTotal.toString(),
               status: newInvoiceStatus,
+              ...(allocations.length > 0 && {
+                meta: {
+                  ...invoiceMeta,
+                  paymentAllocations: [
+                    ...(Array.isArray(invoiceMeta.paymentAllocations) ? invoiceMeta.paymentAllocations : []),
+                    ...allocations.map((a) => ({ ...a, paymentId: paymentRecord!.id })),
+                  ],
+                },
+              }),
               updatedAt: new Date(),
             })
             .where(eq(manualInvoices.id, invoiceId));
 
           return {
+            allocations,
             payment: paymentRecord!,
             newPaidTotal,
             newRemaining,

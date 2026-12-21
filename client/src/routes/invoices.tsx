@@ -2,6 +2,7 @@ import { createFileRoute, Link, Outlet } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { DataTable, Column } from "@/components/ui/data-table"
+import { ListToolbar } from "@/components/ui/list-toolbar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -20,7 +21,7 @@ import {
 } from "lucide-react"
 import { formatCurrency, formatDate } from "@/lib/utils"
 import { useInvoices, type Invoice, useBackfillInvoiceStatus, useDeleteInvoice } from "@/lib/queries/invoices"
-import { Fragment, useEffect, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import { authService } from "@/lib/auth"
 import { MergeInvoiceModal } from "@/components/modals/MergeInvoiceModal"
 
@@ -49,6 +50,33 @@ function InvoicesPage() {
   const [isMergeMode, setIsMergeMode] = useState(false)
   const [selectedInvoiceNumbers, setSelectedInvoiceNumbers] = useState<Set<string>>(new Set())
   const [isMergeModalOpen, setIsMergeModalOpen] = useState(false)
+
+  // Search & Filter states
+  const [searchQuery, setSearchQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState("all")
+  const [currencyFilter, setCurrencyFilter] = useState("all")
+
+  const filteredInvoices = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return invoices.filter((inv) => {
+      const matchesSearch =
+        !q ||
+        (inv.number || "").toLowerCase().includes(q) ||
+        (inv.clientName || "").toLowerCase().includes(q) ||
+        (inv.bookingCode || "").toLowerCase().includes(q) ||
+        (inv.hotelName || "").toLowerCase().includes(q)
+      const matchesStatus = statusFilter === "all" || (inv.status || "").toLowerCase() === statusFilter
+      const matchesCurrency = currencyFilter === "all" || (inv.currency || "").toUpperCase() === currencyFilter
+      return matchesSearch && matchesStatus && matchesCurrency
+    })
+  }, [invoices, searchQuery, statusFilter, currencyFilter])
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "all" || currencyFilter !== "all"
+  const resetFilters = () => {
+    setSearchQuery("")
+    setStatusFilter("all")
+    setCurrencyFilter("all")
+  }
 
   const toggleInvoiceSelection = (invoiceNumber: string) => {
     setSelectedInvoiceNumbers((prev) => {
@@ -589,6 +617,48 @@ function InvoicesPage() {
         </div>
       )}
 
+      {/* Search & Filter Toolbar */}
+      <ListToolbar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari nomor invoice, nama client, kode booking, atau layanan..."
+        filters={[
+          {
+            key: "status",
+            label: "Filter Status",
+            value: statusFilter,
+            onChange: setStatusFilter,
+            options: [
+              { value: "all", label: "Status: Semua" },
+              { value: "draft", label: "Draft" },
+              { value: "sent", label: "Sent" },
+              { value: "partially_paid", label: "Partially Paid" },
+              { value: "paid", label: "Paid" },
+              { value: "overdue", label: "Overdue" },
+              { value: "cancelled", label: "Cancelled" },
+            ],
+          },
+          {
+            key: "currency",
+            label: "Filter Mata Uang",
+            value: currencyFilter,
+            onChange: setCurrencyFilter,
+            options: [
+              { value: "all", label: "Mata Uang: Semua" },
+              { value: "SAR", label: "SAR" },
+              { value: "USD", label: "USD" },
+              { value: "IDR", label: "IDR" },
+            ],
+          },
+        ]}
+        hasActiveFilters={hasActiveFilters}
+        onReset={resetFilters}
+        filteredCount={filteredInvoices.length}
+        totalCount={invoices.length}
+        itemLabel="invoice"
+        className="mb-4"
+      />
+
       {/* Invoices Table Container */}
       <div className="overflow-hidden border border-[#e5e7eb] rounded-xl bg-white shadow-none">
         <div className="px-6 py-4 border-b border-[#e5e7eb] bg-white">
@@ -605,9 +675,10 @@ function InvoicesPage() {
           </div>
         ) : (
           <DataTable
-            data={invoices}
+            data={filteredInvoices}
             columns={displayedColumns}
-            emptyMessage="No invoices found"
+            itemLabel="invoice"
+            emptyMessage={hasActiveFilters ? "Tidak ada invoice yang sesuai filter." : "No invoices found"}
             noCard={true}
           />
         )}

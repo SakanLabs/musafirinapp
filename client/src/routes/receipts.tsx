@@ -2,12 +2,12 @@ import { createFileRoute, redirect, Link } from "@tanstack/react-router"
 import { toast } from "sonner"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { DataTable, Column } from "@/components/ui/data-table"
+import { ListToolbar } from "@/components/ui/list-toolbar"
 import { Button } from "@/components/ui/button"
 import {
   Receipt as ReceiptIcon,
   Download,
   Eye,
-  Filter,
   Loader2,
   FileText,
   Plus,
@@ -15,7 +15,7 @@ import {
 } from "lucide-react"
 import { formatCurrency, formatDate } from "@/lib/utils"
 import { useReceipts, type Receipt } from "@/lib/queries/receipts"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { authService } from "@/lib/auth"
 
 export const Route = createFileRoute("/receipts")({
@@ -37,13 +37,35 @@ export const Route = createFileRoute("/receipts")({
 
 function ReceiptsPage() {
   const [currentPage, setCurrentPage] = useState(1)
-  const [pageSize] = useState(10)
+  const [pageSize, setPageSize] = useState(10)
+  const [searchQuery, setSearchQuery] = useState("")
+  const [currencyFilter, setCurrencyFilter] = useState("all")
 
   // Fetch receipts using TanStack Query
   const { data: receiptsResponse, isLoading, error } = useReceipts(currentPage, pageSize)
 
   const receipts = receiptsResponse?.data || []
   const pagination = receiptsResponse?.pagination
+
+  const filteredReceipts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return receipts.filter((r) => {
+      const matchesSearch =
+        !q ||
+        (r.number || "").toLowerCase().includes(q) ||
+        (r.clientName || "").toLowerCase().includes(q) ||
+        (r.bookingCode || "").toLowerCase().includes(q) ||
+        (r.invoiceNumber || "").toLowerCase().includes(q)
+      const matchesCurrency = currencyFilter === "all" || (r.currency || "").toUpperCase() === currencyFilter
+      return matchesSearch && matchesCurrency
+    })
+  }, [receipts, searchQuery, currencyFilter])
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || currencyFilter !== "all"
+  const resetFilters = () => {
+    setSearchQuery("")
+    setCurrencyFilter("all")
+  }
 
   // Define columns for receipts table
   const receiptColumns: Column<Receipt>[] = [
@@ -154,13 +176,6 @@ function ReceiptsPage() {
       actions={
         <div className="flex items-center space-x-2.5">
           <Button 
-            variant="outline"
-            className="h-9 px-4 border-[#e5e7eb] text-zinc-700 hover:bg-gray-50 hover:text-black flex items-center rounded-md font-semibold text-xs bg-white shadow-none"
-          >
-            <Filter className="h-4 w-4 mr-2" />
-            Filter
-          </Button>
-          <Button 
             className="bg-[#111111] hover:bg-[#242424] text-white h-9 px-4 rounded-md text-xs font-semibold transition-colors border border-transparent shadow-none"
             asChild
           >
@@ -207,6 +222,33 @@ function ReceiptsPage() {
         </div>
       </div>
 
+      {/* Search & Filter Toolbar */}
+      <ListToolbar
+        searchValue={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Cari nomor kwitansi, nama client, nomor invoice, atau kode booking..."
+        filters={[
+          {
+            key: "currency",
+            label: "Filter Mata Uang",
+            value: currencyFilter,
+            onChange: setCurrencyFilter,
+            options: [
+              { value: "all", label: "Mata Uang: Semua" },
+              { value: "SAR", label: "SAR" },
+              { value: "USD", label: "USD" },
+              { value: "IDR", label: "IDR" },
+            ],
+          },
+        ]}
+        hasActiveFilters={hasActiveFilters}
+        onReset={resetFilters}
+        filteredCount={filteredReceipts.length}
+        totalCount={receipts.length}
+        itemLabel="kwitansi di halaman ini"
+        className="mb-4"
+      />
+
       {/* Receipts Table Container */}
       <div className="overflow-hidden border border-[#e5e7eb] rounded-xl bg-white shadow-none">
         <div className="px-6 py-4 border-b border-[#e5e7eb] bg-white">
@@ -222,46 +264,27 @@ function ReceiptsPage() {
             <p className="text-red-500 text-sm font-medium">Error loading receipts. Please try again.</p>
           </div>
         ) : (
-          <>
-            <DataTable
-              data={receipts}
-              columns={receiptColumns}
-              emptyMessage="No receipts found"
-              noCard={true}
-            />
-
-            {/* Pagination */}
-            {pagination && pagination.totalPages > 1 && (
-              <div className="px-6 py-4 border-t border-[#e5e7eb] flex items-center justify-between bg-white">
-                <div className="text-xs font-semibold text-zinc-500">
-                  Menampilkan {((currentPage - 1) * pageSize) + 1} s/d {Math.min(currentPage * pageSize, pagination.total)} dari {pagination.total} kwitansi
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                    disabled={currentPage === 1}
-                    className="h-8 border-[#e5e7eb] hover:bg-gray-50 text-zinc-700 rounded-md font-semibold text-xs bg-white shadow-none"
-                  >
-                    Previous
-                  </Button>
-                  <span className="text-xs font-bold text-zinc-700 px-2">
-                    Halaman {currentPage} dari {pagination.totalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setCurrentPage(prev => Math.min(pagination.totalPages, prev + 1))}
-                    disabled={currentPage === pagination.totalPages}
-                    className="h-8 border-[#e5e7eb] hover:bg-gray-50 text-zinc-700 rounded-md font-semibold text-xs bg-white shadow-none"
-                  >
-                    Next
-                  </Button>
-                </div>
-              </div>
-            )}
-          </>
+          <DataTable
+            data={filteredReceipts}
+            columns={receiptColumns}
+            itemLabel="kwitansi"
+            emptyMessage={hasActiveFilters ? "Tidak ada kwitansi yang sesuai filter." : "No receipts found"}
+            noCard={true}
+            pagination={
+              pagination
+                ? {
+                    page: currentPage,
+                    pageSize,
+                    total: pagination.total,
+                    onPageChange: (newPage) => setCurrentPage(newPage),
+                    onPageSizeChange: (newSize) => {
+                      setPageSize(newSize)
+                      setCurrentPage(1)
+                    },
+                  }
+                : undefined
+            }
+          />
         )}
       </div>
     </PageLayout>

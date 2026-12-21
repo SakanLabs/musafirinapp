@@ -8,7 +8,7 @@
  * Allocation is sequential: the service with the nearest schedule (check-in, pickup, muthowif date,
  * departure) is settled first, because it is the one operations needs paid soonest.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { db } from '../db';
 import {
   bookings,
@@ -24,6 +24,11 @@ import {
   serviceOrders,
   serviceOrderInvoices,
   serviceOrderInvoicePayments,
+  customLaInvoices,
+  customLaInvoicePayments,
+  agentRequestInvoices,
+  manualInvoices,
+  manualInvoicePayments,
 } from '../db/schema';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -311,11 +316,146 @@ async function loadServiceOrderState(tx: Tx, source: MergedSourceInvoice): Promi
   };
 }
 
+async function loadCustomLaState(tx: Tx, source: MergedSourceInvoice): Promise<Partial<SourceState> | null> {
+  const [row] = await tx
+    .select({
+      invoiceId: customLaInvoices.id,
+      amount: customLaInvoices.amount,
+      currency: customLaInvoices.currency,
+      dueDate: customLaInvoices.dueDate,
+      paidSum: sql<string>`COALESCE((SELECT SUM(${customLaInvoicePayments.amount}) FROM ${customLaInvoicePayments} WHERE ${customLaInvoicePayments.invoiceId} = ${customLaInvoices.id}), 0)`,
+    })
+    .from(customLaInvoices)
+    .where(eq(customLaInvoices.id, source.invoiceId))
+    .limit(1);
+  if (!row) return null;
+
+  const total = parseFloat(row.amount) || 0;
+  const paid = parseFloat(row.paidSum || '0') || 0;
+
+  return {
+    scheduleDate: row.dueDate ? new Date(row.dueDate) : null,
+    remainingOriginal: Math.max(total - paid, 0),
+    apply: async (tx, amount, ctx) => {
+      const newPaid = round2(paid + amount);
+      const isPaidFull = newPaid >= total;
+
+      await tx.insert(customLaInvoicePayments).values({
+        invoiceId: row.invoiceId,
+        amount: amount.toString(),
+        currency: row.currency || 'SAR',
+        paymentMethod: ctx.method,
+        paymentDate: ctx.paidAt,
+        referenceNumber: ctx.referenceNumber,
+        notes: `Dibayar via tagihan gabungan ${ctx.mergedInvoiceNumber} [mergedPaymentId:${ctx.mergedPaymentId}]`,
+        status: 'completed',
+      });
+
+      await tx
+        .update(customLaInvoices)
+        .set({ status: isPaidFull ? 'paid' : 'sent', updatedAt: new Date() })
+        .where(eq(customLaInvoices.id, row.invoiceId));
+
+      return isPaidFull;
+    },
+  };
+}
+
+async function loadAgentRequestState(tx: Tx, source: MergedSourceInvoice): Promise<Partial<SourceState> | null> {
+  const [row] = await tx
+    .select({
+      invoiceId: agentRequestInvoices.id,
+      amount: agentRequestInvoices.amount,
+      paidAmount: agentRequestInvoices.paidAmount,
+      currency: agentRequestInvoices.currency,
+      dueDate: agentRequestInvoices.dueDate,
+    })
+    .from(agentRequestInvoices)
+    .where(eq(agentRequestInvoices.id, source.invoiceId))
+    .limit(1);
+  if (!row) return null;
+
+  const total = parseFloat(row.amount) || 0;
+  const paid = parseFloat(row.paidAmount || '0') || 0;
+
+  return {
+    scheduleDate: row.dueDate ? new Date(row.dueDate) : null,
+    remainingOriginal: Math.max(total - paid, 0),
+    apply: async (tx, amount) => {
+      const newPaid = round2(paid + amount);
+      const isPaidFull = newPaid >= total;
+
+      await tx
+        .update(agentRequestInvoices)
+        .set({
+          paidAmount: newPaid.toString(),
+          status: isPaidFull ? 'paid' : 'sent',
+          updatedAt: new Date(),
+        })
+        .where(eq(agentRequestInvoices.id, row.invoiceId));
+
+      return isPaidFull;
+    },
+  };
+}
+
+async function loadManualState(tx: Tx, source: MergedSourceInvoice): Promise<Partial<SourceState> | null> {
+  const [row] = await tx
+    .select({
+      invoiceId: manualInvoices.id,
+      amount: manualInvoices.amount,
+      paidAmount: manualInvoices.paidAmount,
+      currency: manualInvoices.currency,
+      dueDate: manualInvoices.dueDate,
+    })
+    .from(manualInvoices)
+    .where(eq(manualInvoices.id, source.invoiceId))
+    .limit(1);
+  if (!row) return null;
+
+  const total = parseFloat(row.amount) || 0;
+  const paid = parseFloat(row.paidAmount || '0') || 0;
+
+  return {
+    scheduleDate: row.dueDate ? new Date(row.dueDate) : null,
+    remainingOriginal: Math.max(total - paid, 0),
+    apply: async (tx, amount, ctx) => {
+      const newPaid = round2(paid + amount);
+      const isPaidFull = newPaid >= total;
+
+      await tx.insert(manualInvoicePayments).values({
+        manualInvoiceId: row.invoiceId,
+        amount: amount.toString(),
+        currency: row.currency || 'SAR',
+        method: ctx.method,
+        referenceNumber: ctx.referenceNumber,
+        paidAt: ctx.paidAt,
+        status: 'completed',
+        meta: viaMergedMeta(ctx),
+      });
+
+      await tx
+        .update(manualInvoices)
+        .set({
+          paidAmount: newPaid.toString(),
+          status: isPaidFull ? 'paid' : 'sent',
+          updatedAt: new Date(),
+        })
+        .where(eq(manualInvoices.id, row.invoiceId));
+
+      return isPaidFull;
+    },
+  };
+}
+
 const LOADERS: Record<string, (tx: Tx, source: MergedSourceInvoice) => Promise<Partial<SourceState> | null>> = {
   hotel: loadHotelState,
   transportation: loadTransportationState,
   muthowif: loadMuthowifState,
   service_order: loadServiceOrderState,
+  custom_la: loadCustomLaState,
+  agent_request: loadAgentRequestState,
+  manual: loadManualState,
 };
 
 /**
@@ -338,6 +478,8 @@ export async function allocateMergedInvoicePayment(
     method: string;
     referenceNumber: string;
     paidAt: Date;
+    /** When true, settle every remaining source invoice in full even if currency rounding leaves tiny cent discrepancies */
+    isMergedPaidFull?: boolean;
   },
 ): Promise<PaymentAllocation[]> {
   const states: SourceState[] = [];
@@ -383,16 +525,22 @@ export async function allocateMergedInvoicePayment(
   let left = round2(params.amount);
 
   for (const state of states) {
-    if (left <= 0) break;
+    if (!params.isMergedPaidFull && left <= 0) break;
     if (state.remainingOriginal <= 0) continue;
 
     const rate = Number(state.source.exchangeRate) || 1;
     const remainingConverted = round2(state.remainingOriginal * rate);
-    const allocated = round2(Math.min(left, remainingConverted));
-    if (allocated <= 0) continue;
+    const allocated = params.isMergedPaidFull
+      ? round2(Math.max(0, Math.min(left, remainingConverted)))
+      : round2(Math.min(left, remainingConverted));
+    if (!params.isMergedPaidFull && allocated <= 0) continue;
 
-    // Settle the exact original balance when fully covered, to avoid currency rounding leftovers
-    const originalAmount = allocated >= remainingConverted ? state.remainingOriginal : round2(allocated / rate);
+    // Settle the exact original balance when fully covered (or when the merged invoice itself is full paid),
+    // to avoid currency rounding leftovers leaving a child invoice stuck in partially_paid
+    const originalAmount =
+      params.isMergedPaidFull || allocated >= remainingConverted
+        ? state.remainingOriginal
+        : round2(allocated / rate);
 
     const isSourcePaidFull = state.apply
       ? await state.apply(tx, originalAmount, ctx)
@@ -403,14 +551,14 @@ export async function allocateMergedInvoicePayment(
       invoiceNumber: state.source.invoiceNumber,
       invoiceType: state.source.invoiceType,
       bookingCode: state.source.bookingCode,
-      allocatedAmount: allocated,
+      allocatedAmount: allocated > 0 ? allocated : remainingConverted,
       originalAmount,
       originalCurrency: state.source.originalCurrency,
       synced: state.synced,
       isSourcePaidFull,
     });
 
-    left = round2(left - allocated);
+    left = round2(Math.max(0, left - allocated));
   }
 
   return allocations;
@@ -461,6 +609,77 @@ export async function reverseMergedInvoicePayment(
           status: newRemaining <= 0 ? 'paid' : 'sent',
         })
         .where(eq(invoices.id, allocation.invoiceId));
+      continue;
+    }
+
+    if (allocation.invoiceType === 'custom_la') {
+      const marker = `%[mergedPaymentId:${params.mergedPaymentId}]%`;
+      await tx
+        .delete(customLaInvoicePayments)
+        .where(and(eq(customLaInvoicePayments.invoiceId, allocation.invoiceId), like(customLaInvoicePayments.notes, marker)));
+
+      const [inv] = await tx
+        .select({
+          amount: customLaInvoices.amount,
+          paidSum: sql<string>`COALESCE((SELECT SUM(${customLaInvoicePayments.amount}) FROM ${customLaInvoicePayments} WHERE ${customLaInvoicePayments.invoiceId} = ${customLaInvoices.id}), 0)`,
+        })
+        .from(customLaInvoices)
+        .where(eq(customLaInvoices.id, allocation.invoiceId))
+        .limit(1);
+      if (inv) {
+        const total = parseFloat(inv.amount) || 0;
+        const paid = parseFloat(inv.paidSum || '0') || 0;
+        await tx
+          .update(customLaInvoices)
+          .set({ status: paid >= total && total > 0 ? 'paid' : 'sent', updatedAt: new Date() })
+          .where(eq(customLaInvoices.id, allocation.invoiceId));
+      }
+      continue;
+    }
+
+    if (allocation.invoiceType === 'agent_request') {
+      const [inv] = await tx
+        .select({ amount: agentRequestInvoices.amount, paidAmount: agentRequestInvoices.paidAmount })
+        .from(agentRequestInvoices)
+        .where(eq(agentRequestInvoices.id, allocation.invoiceId))
+        .limit(1);
+      if (inv) {
+        const total = parseFloat(inv.amount) || 0;
+        const newPaid = round2(Math.max((parseFloat(inv.paidAmount || '0') || 0) - amount, 0));
+        await tx
+          .update(agentRequestInvoices)
+          .set({
+            paidAmount: newPaid.toString(),
+            status: newPaid >= total && total > 0 ? 'paid' : 'sent',
+            updatedAt: new Date(),
+          })
+          .where(eq(agentRequestInvoices.id, allocation.invoiceId));
+      }
+      continue;
+    }
+
+    if (allocation.invoiceType === 'manual') {
+      await tx
+        .delete(manualInvoicePayments)
+        .where(and(eq(manualInvoicePayments.manualInvoiceId, allocation.invoiceId), byMergedPayment(manualInvoicePayments.meta, params.mergedPaymentId)));
+
+      const [inv] = await tx
+        .select({ amount: manualInvoices.amount, paidAmount: manualInvoices.paidAmount })
+        .from(manualInvoices)
+        .where(eq(manualInvoices.id, allocation.invoiceId))
+        .limit(1);
+      if (inv) {
+        const total = parseFloat(inv.amount) || 0;
+        const newPaid = round2(Math.max((parseFloat(inv.paidAmount || '0') || 0) - amount, 0));
+        await tx
+          .update(manualInvoices)
+          .set({
+            paidAmount: newPaid.toString(),
+            status: newPaid >= total && total > 0 ? 'paid' : 'sent',
+            updatedAt: new Date(),
+          })
+          .where(eq(manualInvoices.id, allocation.invoiceId));
+      }
       continue;
     }
 

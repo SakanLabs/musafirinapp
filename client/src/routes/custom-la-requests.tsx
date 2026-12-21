@@ -1,6 +1,8 @@
-import { createFileRoute, redirect, Link, useNavigate } from "@tanstack/react-router"
+import { useMemo, useState } from "react"
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { DataTable, Column } from "@/components/ui/data-table"
+import { ListToolbar } from "@/components/ui/list-toolbar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Eye, Loader2, Package } from "lucide-react"
@@ -21,6 +23,28 @@ export const Route = createFileRoute("/custom-la-requests")({
 function CustomLaRequestsPage() {
   const navigate = useNavigate()
   const { data: requests = [], isLoading, error } = useCustomLaRequests()
+  const [searchQuery, setSearchQuery] = useState("")
+  const [statusFilter, setStatusFilter] = useState("all")
+
+  const filteredRequests = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return requests.filter((req) => {
+      const matchesSearch =
+        !q ||
+        (req.number || "").toLowerCase().includes(q) ||
+        (req.customerName || "").toLowerCase().includes(q) ||
+        (req.travelName || "").toLowerCase().includes(q) ||
+        (req.customerPhone || "").toLowerCase().includes(q)
+      const matchesStatus = statusFilter === "all" || req.status?.toLowerCase() === statusFilter
+      return matchesSearch && matchesStatus
+    })
+  }, [requests, searchQuery, statusFilter])
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || statusFilter !== "all"
+  const resetFilters = () => {
+    setSearchQuery("")
+    setStatusFilter("all")
+  }
 
   const getStatusColor = (status: string) => {
     switch (status?.toLowerCase()) {
@@ -137,13 +161,42 @@ function CustomLaRequestsPage() {
         </Button>
       }
     >
-      <div className="overflow-hidden border border-[#e5e7eb] rounded-xl bg-white shadow-none">
-        <DataTable
-          data={requests}
-          columns={columns}
-          emptyMessage="Belum ada permintaan LA"
-          noCard={true}
+      <div className="space-y-4">
+        <ListToolbar
+          searchValue={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder="Cari nomor request, nama pemesan, nama travel, atau no. WA..."
+          filters={[
+            {
+              key: "status",
+              label: "Filter Status",
+              value: statusFilter,
+              onChange: setStatusFilter,
+              options: [
+                { value: "all", label: "Status: Semua" },
+                { value: "pending", label: "Pending" },
+                { value: "quoted", label: "Quoted" },
+                { value: "invoiced", label: "Invoiced" },
+                { value: "cancelled", label: "Cancelled" },
+              ],
+            },
+          ]}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+          filteredCount={filteredRequests.length}
+          totalCount={requests.length}
+          itemLabel="permintaan LA"
         />
+
+        <div className="overflow-hidden border border-[#e5e7eb] rounded-xl bg-white shadow-none">
+          <DataTable
+            data={filteredRequests}
+            columns={columns}
+            itemLabel="permintaan LA"
+            emptyMessage={hasActiveFilters ? "Tidak ada permintaan LA yang sesuai filter." : "Belum ada permintaan LA"}
+            noCard={true}
+          />
+        </div>
       </div>
     </PageLayout>
   )

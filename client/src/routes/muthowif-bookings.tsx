@@ -1,16 +1,15 @@
 import { createFileRoute, redirect, Link } from "@tanstack/react-router"
-import { useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { ListToolbar } from "@/components/ui/list-toolbar"
+import { Pagination } from "@/components/ui/pagination"
 import {
   Users,
-  Search,
   Plus,
   Loader2,
   Calendar,
-  MapPin,
   ChevronRight
 } from "lucide-react"
 import { authService } from "@/lib/auth"
@@ -32,12 +31,44 @@ export const Route = createFileRoute("/muthowif-bookings")({
 function MuthowifBookingsPage() {
   const { data: bookings = [], isLoading } = useMuthowifBookings()
   const [search, setSearch] = useState("")
+  const [statusFilter, setStatusFilter] = useState("all")
+  const [paymentFilter, setPaymentFilter] = useState("all")
+  const [currentPage, setCurrentPage] = useState(1)
+  const [pageSize, setPageSize] = useState(10)
 
-  const filteredBookings = bookings.filter((b: any) => 
-    b.number.toLowerCase().includes(search.toLowerCase()) || 
-    b.guestName.toLowerCase().includes(search.toLowerCase()) ||
-    (b.events || []).join(", ").toLowerCase().includes(search.toLowerCase())
+  const filteredBookings = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return bookings.filter((b: any) => {
+      const matchesSearch =
+        !q ||
+        (b.number || "").toLowerCase().includes(q) ||
+        (b.guestName || "").toLowerCase().includes(q) ||
+        (b.events || []).join(", ").toLowerCase().includes(q)
+      const matchesStatus = statusFilter === "all" || b.status === statusFilter
+      const effectivePayment = b.paymentStatus || "unpaid"
+      const matchesPayment = paymentFilter === "all" || effectivePayment === paymentFilter
+      return matchesSearch && matchesStatus && matchesPayment
+    })
+  }, [bookings, search, statusFilter, paymentFilter])
+
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / pageSize))
+  useEffect(() => {
+    if (currentPage > totalPages) setCurrentPage(1)
+  }, [currentPage, totalPages])
+
+  const safePage = Math.min(currentPage, totalPages)
+  const paginatedBookings = filteredBookings.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize
   )
+
+  const hasActiveFilters = Boolean(search.trim()) || statusFilter !== "all" || paymentFilter !== "all"
+  const resetFilters = () => {
+    setSearch("")
+    setStatusFilter("all")
+    setPaymentFilter("all")
+    setCurrentPage(1)
+  }
 
   const getStatusColor = (status: string) => {
     switch(status) {
@@ -65,22 +96,55 @@ function MuthowifBookingsPage() {
           </Link>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6">
-          <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-            <div className="relative w-full max-w-md">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-              <Input
-                placeholder="Search by order #, guest name, or event..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-9 bg-white"
-              />
-            </div>
-            <div className="hidden sm:block text-sm font-medium text-slate-500">
-              {filteredBookings.length} {filteredBookings.length === 1 ? 'order' : 'orders'}
-            </div>
-          </div>
+        <ListToolbar
+          searchValue={search}
+          onSearchChange={(val) => {
+            setSearch(val)
+            setCurrentPage(1)
+          }}
+          searchPlaceholder="Cari nomor order, nama tamu, atau event..."
+          filters={[
+            {
+              key: "status",
+              label: "Filter Status",
+              value: statusFilter,
+              onChange: (val) => {
+                setStatusFilter(val)
+                setCurrentPage(1)
+              },
+              options: [
+                { value: "all", label: "Status: Semua" },
+                { value: "pending", label: "Pending" },
+                { value: "confirmed", label: "Confirmed" },
+                { value: "completed", label: "Completed" },
+                { value: "cancelled", label: "Cancelled" },
+              ],
+            },
+            {
+              key: "paymentStatus",
+              label: "Filter Pembayaran",
+              value: paymentFilter,
+              onChange: (val) => {
+                setPaymentFilter(val)
+                setCurrentPage(1)
+              },
+              options: [
+                { value: "all", label: "Bayar: Semua" },
+                { value: "paid", label: "Lunas" },
+                { value: "partial", label: "Sebagian" },
+                { value: "unpaid", label: "Belum Bayar" },
+              ],
+            },
+          ]}
+          hasActiveFilters={hasActiveFilters}
+          onReset={resetFilters}
+          filteredCount={filteredBookings.length}
+          totalCount={bookings.length}
+          itemLabel="order muthowif"
+          className="mb-4"
+        />
 
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm whitespace-nowrap">
               <thead>
@@ -113,7 +177,7 @@ function MuthowifBookingsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredBookings.map((booking: any) => (
+                  paginatedBookings.map((booking: any) => (
                     <tr key={booking.id} className="hover:bg-slate-50 transition-colors group">
                       <td className="px-6 py-4">
                         <span className="font-mono font-medium text-slate-900">{booking.number}</span>
@@ -176,6 +240,19 @@ function MuthowifBookingsPage() {
               </tbody>
             </table>
           </div>
+          {!isLoading && filteredBookings.length > 0 && (
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              total={filteredBookings.length}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize)
+                setCurrentPage(1)
+              }}
+              itemLabel="order muthowif"
+            />
+          )}
         </div>
       </div>
     </PageLayout>

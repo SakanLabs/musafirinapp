@@ -25,8 +25,66 @@ import {
   ArrowLeftRight,
   SlidersHorizontal
 } from 'lucide-react'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
+
+// Module-level caches so remounting Sidebar across routes preserves scroll position and avoids empty-menu flash
+let cachedUserRole: UserRole | null = null
+let savedSidebarScrollTop: number | null = null
+
+const SIDEBAR_SCROLL_STORAGE_KEY = 'musafirin_sidebar_scroll_top'
+
+function readSavedScrollTop(): number | null {
+  if (savedSidebarScrollTop !== null) return savedSidebarScrollTop
+  try {
+    const raw = sessionStorage.getItem(SIDEBAR_SCROLL_STORAGE_KEY)
+    if (raw !== null) {
+      const parsed = Number(raw)
+      if (!Number.isNaN(parsed) && parsed >= 0) {
+        savedSidebarScrollTop = parsed
+        return parsed
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null
+}
+
+function writeSavedScrollTop(top: number) {
+  savedSidebarScrollTop = top
+  try {
+    sessionStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, String(top))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function isNavItemActive(pathname: string, href: string): boolean {
+  if (pathname === href) return true
+  if (href !== '/dashboard/admin' && pathname.startsWith(`${href}/`)) return true
+
+  const aliases: Record<string, string[]> = {
+    '/bookings': ['/booking-detail', '/booking-edit', '/booking-view', '/create-booking'],
+    '/clients': ['/client-detail'],
+    '/service-orders': ['/service-order-detail', '/service-order-edit', '/create-service-order'],
+    '/custom-la-requests': ['/custom-la-detail', '/custom-la-quotation', '/create-custom-la'],
+    '/transportation-bookings': ['/transportation-booking-detail', '/transportation-booking-edit', '/create-transportation-booking'],
+    '/agent-requests-admin': ['/agent-request-admin-detail'],
+    '/muthowif-bookings': ['/muthowif-booking-detail', '/create-muthowif-booking'],
+    '/invoices': ['/invoice-detail', '/create-invoice', '/create-manual-invoice'],
+    '/receipts': ['/receipt-detail', '/create-receipt'],
+    '/master-hotels': ['/master-hotel-detail', '/master-hotel-edit', '/create-master-hotel', '/create-hotel-pricing', '/edit-hotel-pricing'],
+    '/master-transport': ['/master-transport-detail', '/master-transport-edit', '/create-master-transport', '/create-transport-pricing', '/edit-transport-pricing'],
+  }
+
+  const matchedAliases = aliases[href]
+  if (matchedAliases) {
+    return matchedAliases.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))
+  }
+
+  return false
+}
 
 const navigationSections = [
   {
@@ -197,13 +255,50 @@ interface SidebarProps {
 export function Sidebar({ className }: SidebarProps) {
   const location = useLocation()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
-  const [userRole, setUserRole] = useState<UserRole>('user')
+  const [userRole, setUserRole] = useState<UserRole>(cachedUserRole ?? 'user')
+  const navRef = useRef<HTMLElement | null>(null)
+  const activeItemRef = useRef<HTMLAnchorElement | null>(null)
 
   useEffect(() => {
     authService.getCurrentUser().then(user => {
-      if (user) setUserRole(user.role)
+      if (user) {
+        cachedUserRole = user.role
+        setUserRole(user.role)
+      }
     })
   }, [])
+
+  // Restore saved scroll position immediately and keep the active menu item visible without jumping to top
+  useLayoutEffect(() => {
+    const navEl = navRef.current
+    if (!navEl) return
+
+    const saved = readSavedScrollTop()
+    if (saved !== null) {
+      navEl.scrollTop = saved
+    }
+
+    const activeEl = activeItemRef.current
+    if (activeEl) {
+      const navRect = navEl.getBoundingClientRect()
+      const itemRect = activeEl.getBoundingClientRect()
+      const isAbove = itemRect.top < navRect.top + 12
+      const isBelow = itemRect.bottom > navRect.bottom - 12
+
+      if (isAbove || isBelow) {
+        const targetScrollTop =
+          activeEl.offsetTop - navEl.clientHeight / 2 + activeEl.clientHeight / 2
+        navEl.scrollTop = Math.max(0, targetScrollTop)
+        writeSavedScrollTop(navEl.scrollTop)
+      }
+    }
+  }, [location.pathname, userRole, isMobileMenuOpen])
+
+  const handleNavScroll = () => {
+    if (navRef.current) {
+      writeSavedScrollTop(navRef.current.scrollTop)
+    }
+  }
 
   return (
     <>
@@ -250,7 +345,11 @@ export function Sidebar({ className }: SidebarProps) {
           </div>
 
           {/* Grouped Sidebar Navigation */}
-          <nav className="flex-1 px-4 py-6 space-y-6 overflow-y-auto scrollbar-none">
+          <nav
+            ref={navRef}
+            onScroll={handleNavScroll}
+            className="flex-1 px-4 py-6 space-y-6 overflow-y-auto scrollbar-none relative"
+          >
             {navigationSections.map((section) => {
               // Filter section items that matches user roles
               const visibleItems = section.items.filter(item => item.roles.includes(userRole));
@@ -267,20 +366,25 @@ export function Sidebar({ className }: SidebarProps) {
                   {/* Section Links */}
                   <div className="space-y-0.5">
                     {visibleItems.map((item) => {
-                      const isActive = location.pathname === item.href ||
-                        (item.href !== '/dashboard/admin' && location.pathname.startsWith(item.href));
+                      const isActive = isNavItemActive(location.pathname, item.href);
 
                       return (
                         <Link
                           key={item.name}
                           to={item.href}
+                          ref={isActive ? activeItemRef : undefined}
                           className={cn(
                             "flex items-center px-3 py-2 text-[13px] font-medium transition-all rounded-md gap-2.5 group",
                             isActive
                               ? "bg-[#f5f5f5] text-[#111111] font-semibold border-l-2 border-[#111111] rounded-l-none"
                               : "text-[#6b7280] hover:text-[#111111] hover:bg-gray-50"
                           )}
-                          onClick={() => setIsMobileMenuOpen(false)}
+                          onClick={() => {
+                            if (navRef.current) {
+                              writeSavedScrollTop(navRef.current.scrollTop)
+                            }
+                            setIsMobileMenuOpen(false)
+                          }}
                         >
                           <item.icon className={cn(
                             "h-4 w-4 shrink-0 transition-colors",

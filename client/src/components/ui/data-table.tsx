@@ -1,7 +1,7 @@
-import { ReactNode, useState } from 'react';
-import { Button } from '@/components/ui/button';
+import { ReactNode, useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
-import { ChevronLeft, ChevronRight, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
+import { Pagination } from '@/components/ui/pagination';
+import { ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 
 export interface Column<T> {
   key: keyof T | string;
@@ -20,7 +20,12 @@ interface DataTableProps<T> {
     pageSize: number;
     total: number;
     onPageChange: (page: number) => void;
+    onPageSizeChange?: (pageSize: number) => void;
   };
+  /** Enable automatic client-side pagination when server pagination prop is not provided (default: true) */
+  paginate?: boolean;
+  defaultPageSize?: number;
+  itemLabel?: string;
   onSort?: (key: string, direction: 'asc' | 'desc') => void;
   emptyMessage?: string;
   noCard?: boolean;
@@ -31,6 +36,9 @@ export function DataTable<T extends object>({
   columns,
   loading = false,
   pagination,
+  paginate = true,
+  defaultPageSize = 10,
+  itemLabel = 'data',
   onSort,
   emptyMessage = "No data available",
   noCard = false
@@ -39,6 +47,22 @@ export function DataTable<T extends object>({
     key: string;
     direction: 'asc' | 'desc';
   } | null>(null);
+  const [clientPage, setClientPage] = useState(1);
+  const [clientPageSize, setClientPageSize] = useState(defaultPageSize);
+
+  const isClientPaginated = !pagination && paginate;
+  const totalClientPages = Math.max(1, Math.ceil(data.length / clientPageSize));
+
+  useEffect(() => {
+    if (isClientPaginated && clientPage > totalClientPages) {
+      setClientPage(1);
+    }
+  }, [isClientPaginated, clientPage, totalClientPages]);
+
+  const safeClientPage = Math.min(clientPage, totalClientPages);
+  const displayedData = isClientPaginated
+    ? data.slice((safeClientPage - 1) * clientPageSize, safeClientPage * clientPageSize)
+    : data;
 
   const handleSort = (key: string) => {
     let direction: 'asc' | 'desc' = 'asc';
@@ -107,12 +131,12 @@ export function DataTable<T extends object>({
     <>
       {/* Mobile Card View (Hidden on medium screens and up) */}
       <div className="md:hidden flex flex-col gap-3 p-4 bg-gray-50/50">
-        {data.length === 0 ? (
+        {displayedData.length === 0 ? (
           <div className="text-center text-gray-500 py-8 text-sm">
             {emptyMessage}
           </div>
         ) : (
-          data.map((item, index) => (
+          displayedData.map((item, index) => (
             <div key={index} className="bg-white border border-[#e5e7eb] rounded-xl p-4 shadow-sm flex flex-col gap-3">
               {columns.map((column) => (
                 <div key={column.key.toString()} className="flex flex-col gap-1 border-b border-gray-50 pb-2 last:border-0 last:pb-0">
@@ -156,7 +180,7 @@ export function DataTable<T extends object>({
             </tr>
           </thead>
           <tbody className="bg-white divide-y divide-gray-200">
-            {data.length === 0 ? (
+            {displayedData.length === 0 ? (
               <tr>
                 <td
                   colSpan={columns.length}
@@ -166,7 +190,7 @@ export function DataTable<T extends object>({
                 </td>
               </tr>
             ) : (
-              data.map((item, index) => (
+              displayedData.map((item, index) => (
                 <tr key={index} className="hover:bg-gray-50 transition-colors">
                   {columns.map((column) => (
                     <td
@@ -183,69 +207,28 @@ export function DataTable<T extends object>({
         </table>
       </div>
 
-      {pagination && (
-        <div className="bg-white px-4 py-3 border-t border-gray-200 sm:px-6">
-          <div className="flex items-center justify-between">
-            <div className="flex-1 flex justify-between sm:hidden">
-              <Button
-                variant="outline"
-                onClick={() => pagination.onPageChange(pagination.page - 1)}
-                disabled={pagination.page <= 1}
-              >
-                Previous
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => pagination.onPageChange(pagination.page + 1)}
-                disabled={pagination.page * pagination.pageSize >= pagination.total}
-              >
-                Next
-              </Button>
-            </div>
-            <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
-              <div>
-                <p className="text-sm text-gray-700">
-                  Showing{' '}
-                  <span className="font-medium">
-                    {pagination.total > 0 ? (pagination.page - 1) * pagination.pageSize + 1 : 0}
-                  </span>{' '}
-                  to{' '}
-                  <span className="font-medium">
-                    {Math.min(pagination.page * pagination.pageSize, pagination.total)}
-                  </span>{' '}
-                  of{' '}
-                  <span className="font-medium">{pagination.total}</span> results
-                </p>
-              </div>
-              <div>
-                <nav className="relative z-0 inline-flex rounded-md shadow-sm -space-x-px">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => pagination.onPageChange(pagination.page - 1)}
-                    disabled={pagination.page <= 1}
-                    className="rounded-l-md"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <span className="relative inline-flex items-center px-4 py-2 border border-gray-300 bg-white text-sm font-medium text-gray-700">
-                    Page {pagination.page}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => pagination.onPageChange(pagination.page + 1)}
-                    disabled={pagination.page * pagination.pageSize >= pagination.total}
-                    className="rounded-r-md"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </nav>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {pagination ? (
+        <Pagination
+          page={pagination.page}
+          pageSize={pagination.pageSize}
+          total={pagination.total}
+          onPageChange={pagination.onPageChange}
+          onPageSizeChange={pagination.onPageSizeChange}
+          itemLabel={itemLabel}
+        />
+      ) : isClientPaginated && data.length > 0 ? (
+        <Pagination
+          page={safeClientPage}
+          pageSize={clientPageSize}
+          total={data.length}
+          onPageChange={setClientPage}
+          onPageSizeChange={(newSize) => {
+            setClientPageSize(newSize);
+            setClientPage(1);
+          }}
+          itemLabel={itemLabel}
+        />
+      ) : null}
     </>
   );
 

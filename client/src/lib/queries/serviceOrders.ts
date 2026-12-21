@@ -4,6 +4,134 @@ import { apiClient, API_ENDPOINTS } from '../api';
 export type ProductType = 'visa_umrah' | 'siskopatuh' | 'visa_siskopatuh';
 export type ServiceOrderStatus = 'draft' | 'submitted' | 'paid' | 'cancelled';
 
+export type ServiceOrderProgressStatus =
+  | 'menunggu_dokumen'
+  | 'proses_approval_hotel'
+  | 'hotel_approved'
+  | 'sedang_diproses'
+  | 'terbit'
+  | 'selesai';
+
+export interface ServiceOrderProgressEntry {
+  status: ServiceOrderProgressStatus;
+  updatedAt: string;
+  notes?: string;
+}
+
+export interface ServiceOrderProgressHistoryItem {
+  service: 'visa' | 'siskopatuh';
+  status: ServiceOrderProgressStatus;
+  notes?: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface ServiceOrderProgressMeta {
+  visa?: ServiceOrderProgressEntry;
+  siskopatuh?: ServiceOrderProgressEntry;
+  history?: ServiceOrderProgressHistoryItem[];
+}
+
+export const SERVICE_ORDER_PROGRESS_STEPS: Array<{
+  value: ServiceOrderProgressStatus;
+  step: number;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+}> = [
+  {
+    value: 'menunggu_dokumen',
+    step: 1,
+    label: 'Menunggu Dokumen',
+    shortLabel: 'Menunggu Dokumen',
+    badgeClass: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+  },
+  {
+    value: 'proses_approval_hotel',
+    step: 2,
+    label: 'Proses Approval Hotel',
+    shortLabel: 'Approval Hotel',
+    badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
+  },
+  {
+    value: 'hotel_approved',
+    step: 3,
+    label: 'Hotel Approved',
+    shortLabel: 'Hotel Approved',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
+  {
+    value: 'sedang_diproses',
+    step: 4,
+    label: 'Sedang Diproses',
+    shortLabel: 'Diproses',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  },
+  {
+    value: 'terbit',
+    step: 5,
+    label: 'Terbit (Issued)',
+    shortLabel: 'Terbit',
+    badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+  },
+  {
+    value: 'selesai',
+    step: 6,
+    label: 'Selesai',
+    shortLabel: 'Selesai',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+];
+
+export const SISKOPATUH_PROGRESS_STEPS: Array<{
+  value: ServiceOrderProgressStatus;
+  step: number;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+}> = [
+  {
+    value: 'menunggu_dokumen',
+    step: 1,
+    label: 'Menunggu Dokumen',
+    shortLabel: 'Menunggu Dokumen',
+    badgeClass: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+  },
+  {
+    value: 'sedang_diproses',
+    step: 2,
+    label: 'Sedang Diproses',
+    shortLabel: 'Diproses',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  },
+  {
+    value: 'terbit',
+    step: 3,
+    label: 'Terbit (Issued)',
+    shortLabel: 'Terbit',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+];
+
+export function getProgressStepsForService(service: 'visa' | 'siskopatuh') {
+  return service === 'siskopatuh' ? SISKOPATUH_PROGRESS_STEPS : SERVICE_ORDER_PROGRESS_STEPS;
+}
+
+export function getProgressStepMeta(
+  status?: string | null,
+  service: 'visa' | 'siskopatuh' = 'visa'
+) {
+  const steps = getProgressStepsForService(service);
+  return steps.find((s) => s.value === status) || steps[0];
+}
+
+export function getServiceOrderProgressStatus(
+  meta: VisaMeta | null | undefined,
+  service: 'visa' | 'siskopatuh'
+): ServiceOrderProgressStatus {
+  return meta?.progress?.[service]?.status || 'menunggu_dokumen';
+}
+
 export function formatServiceProductLabel(productType?: string | null): string {
   switch (productType) {
     case 'visa_siskopatuh':
@@ -71,6 +199,7 @@ export type VisaMeta = {
   googleDriveLink?: string;
   bundleItems?: ServiceOrderBundleItem[];
   brn?: ServiceOrderBrnMeta;
+  progress?: ServiceOrderProgressMeta;
 };
 
 export interface CreateServiceOrderData {
@@ -102,14 +231,43 @@ export const serviceOrderKeys = {
   checklist: (id: string | number) => [...serviceOrderKeys.detail(id), 'checklist'] as const,
 };
 
-export function useServiceOrders(clientId?: number, unlinked?: boolean) {
+export function useServiceOrders(_clientId?: number, _unlinked?: boolean) {
   return useQuery({
     queryKey: serviceOrderKeys.lists(),
     queryFn: async () => {
-      const res = await apiClient.get<{ success: boolean; data: ServiceOrderListItem[] }>(API_ENDPOINTS.SERVICE_ORDERS);
+      const res = await apiClient.get<{ success: boolean; data: ServiceOrderListItem[] }>(
+        `${API_ENDPOINTS.SERVICE_ORDERS}?limit=500`
+      );
       return res.data;
     },
     staleTime: 5 * 60 * 1000,
+  });
+}
+
+export function useUpdateServiceOrderProgress() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      service,
+      status,
+      notes,
+    }: {
+      id: string | number;
+      service: 'visa' | 'siskopatuh';
+      status: ServiceOrderProgressStatus;
+      notes?: string;
+    }) => {
+      const res = await apiClient.patch<{ success: boolean; data: any; message?: string }>(
+        `${API_ENDPOINTS.SERVICE_ORDER_BY_ID(id)}/progress`,
+        { service, status, notes }
+      );
+      return res;
+    },
+    onSuccess: (_, { id }) => {
+      qc.invalidateQueries({ queryKey: serviceOrderKeys.detail(id) });
+      qc.invalidateQueries({ queryKey: serviceOrderKeys.lists() });
+    },
   });
 }
 

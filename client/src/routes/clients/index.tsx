@@ -359,13 +359,18 @@ function ClientsIndexPage() {
               : "Tidak ada data klien"
           }
           noCard={true}
+          itemLabel="klien"
           pagination={
             paginationInfo
               ? {
                   page: paginationInfo.page,
                   pageSize: paginationInfo.limit,
                   total: Number(paginationInfo.totalCount),
-                  onPageChange: (newPage) => setCurrentPage(newPage)
+                  onPageChange: (newPage) => setCurrentPage(newPage),
+                  onPageSizeChange: (newSize) => {
+                    setPageSize(newSize)
+                    setCurrentPage(1)
+                  }
                 }
               : undefined
           }
