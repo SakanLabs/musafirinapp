@@ -33,6 +33,7 @@ serviceOrderRoutes.get('/', requireAdmin, async (c) => {
         totalPriceSAR: serviceOrders.totalPriceSAR,
         departureDate: serviceOrders.departureDate,
         returnDate: serviceOrders.returnDate,
+        meta: serviceOrders.meta,
         createdAt: serviceOrders.createdAt,
       })
       .from(serviceOrders)
@@ -805,6 +806,111 @@ serviceOrderRoutes.patch('/:id/status', requireAdmin, async (c) => {
   } catch (error) {
     console.error('Error updating service order status:', error);
     return c.json({ error: 'Failed to update service order status' }, 500);
+  }
+});
+
+const VALID_VISA_PROGRESS_STATUSES = [
+  'menunggu_dokumen',
+  'proses_approval_hotel',
+  'hotel_approved',
+  'sedang_diproses',
+  'terbit',
+  'selesai',
+] as const;
+
+const VALID_SISKOPATUH_PROGRESS_STATUSES = [
+  'menunggu_dokumen',
+  'sedang_diproses',
+  'terbit',
+] as const;
+
+// PATCH /api/service-orders/:id/progress - Update operational progress for Visa and/or SISKOPATUH
+serviceOrderRoutes.patch('/:id/progress', requireAdmin, async (c) => {
+  try {
+    const serviceOrderId = parseInt(c.req.param('id'), 10);
+    const body = await c.req.json().catch(() => ({}));
+    const { service, status, notes } = body as {
+      service?: 'visa' | 'siskopatuh';
+      status?: string;
+      notes?: string;
+    };
+
+    if (!serviceOrderId || isNaN(serviceOrderId)) {
+      return c.json({ error: 'Invalid service order ID' }, 400);
+    }
+
+    const [existing] = await db
+      .select()
+      .from(serviceOrders)
+      .where(eq(serviceOrders.id, serviceOrderId))
+      .limit(1);
+
+    if (!existing) {
+      return c.json({ error: 'Service order not found' }, 404);
+    }
+
+    const targetService: 'visa' | 'siskopatuh' =
+      service === 'siskopatuh' || (!service && existing.productType === 'siskopatuh')
+        ? 'siskopatuh'
+        : 'visa';
+
+    const allowedStatuses: readonly string[] =
+      targetService === 'siskopatuh'
+        ? VALID_SISKOPATUH_PROGRESS_STATUSES
+        : VALID_VISA_PROGRESS_STATUSES;
+
+    if (!status || !allowedStatuses.includes(status)) {
+      return c.json({ error: 'Status progress tidak valid untuk layanan ini' }, 400);
+    }
+
+    const currentMeta = (existing.meta && typeof existing.meta === 'object' ? { ...(existing.meta as any) } : {}) as Record<string, any>;
+    const currentProgress =
+      currentMeta.progress && typeof currentMeta.progress === 'object'
+        ? { ...currentMeta.progress }
+        : {};
+
+    const nowIso = new Date().toISOString();
+    const currentUser = (c as any).get?.('user');
+    const updatedBy = currentUser?.name || currentUser?.email || 'Admin';
+    const cleanNotes = typeof notes === 'string' && notes.trim() ? notes.trim() : undefined;
+
+    currentProgress[targetService] = {
+      status,
+      updatedAt: nowIso,
+      ...(cleanNotes ? { notes: cleanNotes } : {}),
+    };
+
+    const existingHistory = Array.isArray(currentProgress.history) ? currentProgress.history : [];
+    currentProgress.history = [
+      {
+        service: targetService,
+        status,
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
+        updatedAt: nowIso,
+        updatedBy,
+      },
+      ...existingHistory,
+    ].slice(0, 50);
+
+    currentMeta.progress = currentProgress;
+
+    const [updated] = await db
+      .update(serviceOrders)
+      .set({
+        meta: currentMeta,
+        updatedAt: new Date(),
+      })
+      .where(eq(serviceOrders.id, serviceOrderId))
+      .returning();
+
+    return c.json({
+      success: true,
+      data: updated,
+      message: 'Status progress berhasil diperbarui',
+    });
+  } catch (error) {
+    console.error('Error updating service order progress:', error);
+    return c.json({ error: 'Gagal memperbarui status progress' }, 500);
   }
 });
 

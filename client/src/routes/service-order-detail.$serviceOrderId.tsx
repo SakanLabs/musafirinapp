@@ -4,6 +4,7 @@ import { PageLayout } from "@/components/layout/PageLayout"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { ServiceOrderProgressCard } from "@/components/service-orders/ServiceOrderProgressCard"
 import {
   ArrowLeft,
   FileText,
@@ -441,6 +442,13 @@ Total: ${serviceOrder.totalPriceUSD ? formatCurrency(serviceOrder.totalPriceUSD,
             </Button>
           </div>
         )}
+
+        {/* Operational Progress Tracker (Visa / SISKOPATUH) */}
+        <ServiceOrderProgressCard
+          serviceOrderId={serviceOrder.id}
+          productType={serviceOrder.productType}
+          meta={serviceOrder.meta}
+        />
 
         {/* Client Information */}
         <Card className="border border-[#e5e7eb] rounded-xl shadow-none bg-white">

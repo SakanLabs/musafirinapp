@@ -8,7 +8,15 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Plus, Eye, Edit, Trash2, Loader2 } from "lucide-react"
 import { formatCurrency, formatDate } from "@/lib/utils"
-import { useServiceOrders, useDeleteServiceOrder, formatServiceProductLabel, type ServiceOrderListItem } from "@/lib/queries/serviceOrders"
+import {
+  useServiceOrders,
+  useDeleteServiceOrder,
+  formatServiceProductLabel,
+  SERVICE_ORDER_PROGRESS_STEPS,
+  getProgressStepMeta,
+  getServiceOrderProgressStatus,
+  type ServiceOrderListItem,
+} from "@/lib/queries/serviceOrders"
 
 export const Route = createFileRoute("/service-orders")({
   component: ServiceOrdersPage
@@ -23,6 +31,7 @@ function ServiceOrdersPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [productFilter, setProductFilter] = useState("all")
   const [statusFilter, setStatusFilter] = useState("all")
+  const [progressFilter, setProgressFilter] = useState("all")
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -35,15 +44,34 @@ function ServiceOrdersPage() {
         formatServiceProductLabel(so.productType).toLowerCase().includes(q)
       const matchesProduct = productFilter === "all" || so.productType === productFilter
       const matchesStatus = statusFilter === "all" || so.status?.toLowerCase() === statusFilter
-      return matchesSearch && matchesProduct && matchesStatus
-    })
-  }, [orders, searchQuery, productFilter, statusFilter])
 
-  const hasActiveFilters = Boolean(searchQuery.trim()) || productFilter !== "all" || statusFilter !== "all"
+      let matchesProgress = progressFilter === "all"
+      if (!matchesProgress) {
+        if (so.productType === "visa_siskopatuh") {
+          matchesProgress =
+            getServiceOrderProgressStatus(so.meta, "visa") === progressFilter ||
+            getServiceOrderProgressStatus(so.meta, "siskopatuh") === progressFilter
+        } else if (so.productType === "siskopatuh") {
+          matchesProgress = getServiceOrderProgressStatus(so.meta, "siskopatuh") === progressFilter
+        } else {
+          matchesProgress = getServiceOrderProgressStatus(so.meta, "visa") === progressFilter
+        }
+      }
+
+      return matchesSearch && matchesProduct && matchesStatus && matchesProgress
+    })
+  }, [orders, searchQuery, productFilter, statusFilter, progressFilter])
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    productFilter !== "all" ||
+    statusFilter !== "all" ||
+    progressFilter !== "all"
   const resetFilters = () => {
     setSearchQuery("")
     setProductFilter("all")
     setStatusFilter("all")
+    setProgressFilter("all")
   }
 
   const handleEdit = (serviceOrderId: string) => {
@@ -102,6 +130,34 @@ function ServiceOrdersPage() {
           {so.status}
         </Badge>
       )
+    },
+    {
+      key: 'progress',
+      header: 'Progress',
+      width: 'w-48',
+      render: (so) => {
+        if (so.productType === 'visa_siskopatuh') {
+          const visaMeta = getProgressStepMeta(getServiceOrderProgressStatus(so.meta, 'visa'), 'visa')
+          const siskoMeta = getProgressStepMeta(getServiceOrderProgressStatus(so.meta, 'siskopatuh'), 'siskopatuh')
+          return (
+            <div className="flex flex-col gap-1">
+              <Badge variant="outline" className={`text-[10px] font-semibold py-0.5 px-2 rounded-md shadow-none w-fit ${visaMeta.badgeClass}`}>
+                Visa: {visaMeta.shortLabel}
+              </Badge>
+              <Badge variant="outline" className={`text-[10px] font-semibold py-0.5 px-2 rounded-md shadow-none w-fit ${siskoMeta.badgeClass}`}>
+                Sisko: {siskoMeta.shortLabel}
+              </Badge>
+            </div>
+          )
+        }
+        const svcKey = so.productType === 'siskopatuh' ? 'siskopatuh' : 'visa'
+        const stepMeta = getProgressStepMeta(getServiceOrderProgressStatus(so.meta, svcKey), svcKey)
+        return (
+          <Badge variant="outline" className={`text-[10px] font-semibold py-0.5 px-2 rounded-md shadow-none ${stepMeta.badgeClass}`}>
+            {stepMeta.step}. {stepMeta.shortLabel}
+          </Badge>
+        )
+      }
     },
     { key: 'totalPeople', header: 'Pax', sortable: true, width: 'w-16' },
     {
@@ -209,6 +265,19 @@ function ServiceOrdersPage() {
                 { value: "partially_paid", label: "Partially Paid" },
                 { value: "paid", label: "Paid" },
                 { value: "cancelled", label: "Cancelled" },
+              ],
+            },
+            {
+              key: "progress",
+              label: "Filter Progress",
+              value: progressFilter,
+              onChange: setProgressFilter,
+              options: [
+                { value: "all", label: "Progress: Semua" },
+                ...SERVICE_ORDER_PROGRESS_STEPS.map((s) => ({
+                  value: s.value,
+                  label: `${s.step}. ${s.label}`,
+                })),
               ],
             },
           ]}
