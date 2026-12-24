@@ -144,8 +144,8 @@ app.post("/", async (c) => {
 
           for (const route of meta.selectedTransports) {
             let vehicleEnum = route.vehicle?.toLowerCase();
-            // Validate enum values for vehicle_type ('sedan', 'staria', 'hiace', 'gmc', 'coaster', 'bus')
-            if (!['sedan', 'staria', 'hiace', 'gmc', 'coaster', 'bus'].includes(vehicleEnum)) {
+            // Validate enum values for vehicle_type ('sedan', 'staria', 'hiace', 'gmc', 'coaster', 'bus', 'hhr_train')
+            if (!['sedan', 'staria', 'hiace', 'gmc', 'coaster', 'bus', 'hhr_train'].includes(vehicleEnum)) {
               vehicleEnum = 'bus'; 
             }
             await tx.insert(transportationRoutes).values({

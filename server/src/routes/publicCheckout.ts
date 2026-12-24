@@ -402,7 +402,7 @@ async function handleCustomLaCheckout(c: any, supabaseUser: any, body: any) {
 
         for (const route of body.selectedTransports) {
           let vehicleEnum = route.vehicle?.toLowerCase();
-          if (!['sedan', 'staria', 'hiace', 'gmc', 'coaster', 'bus'].includes(vehicleEnum)) {
+          if (!['sedan', 'staria', 'hiace', 'gmc', 'coaster', 'bus', 'hhr_train'].includes(vehicleEnum)) {
             vehicleEnum = 'bus'; 
           }
           await tx.insert(transportationRoutes).values({

@@ -40,6 +40,7 @@ const VEHICLE_LABELS: Record<string, string> = {
   hiace: 'Hiace',
   gmc: 'GMC',
   coaster: 'Coaster',
+  hhr_train: 'HHR Train',
   bus: 'Bus'
 }
 

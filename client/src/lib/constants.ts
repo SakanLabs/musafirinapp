@@ -1,6 +1,15 @@
+export const HHR_TRAIN_LOCATIONS = [
+  "Jeddah Airport",
+  "Jeddah Sulaymaniyah",
+  "Makkah",
+  "Madinah",
+];
+
 export const TRANSPORT_LOCATIONS = [
   "Makkah",
   "Madinah",
+  "Jeddah Airport",
+  "Jeddah Sulaymaniyah",
   "Jeddah Airport (JED)",
   "Jeddah Airport Hajj Terminal",
   "Madinah Airport (MED)",
