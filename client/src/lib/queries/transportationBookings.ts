@@ -1,6 +1,19 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient, API_ENDPOINTS } from '../api';
 
+export interface HhrPassengersMeta {
+  adults: number;
+  children: number;
+  infants: number;
+  adultPrice: number;
+  childPrice: number;
+  infantPrice: number;
+}
+
+export interface TransportationRouteMeta {
+  hhrPassengers?: HhrPassengersMeta;
+}
+
 // Types for transportation bookings (based on the backend schema)
 export interface TransportationRoute {
   id: number;
@@ -15,9 +28,12 @@ export interface TransportationRoute {
   driverPhone?: string;
   vehiclePlateNumber?: string;
   notes?: string;
+  meta?: TransportationRouteMeta | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export type TransportationBookingListItem = TransportationBooking;
 
 export interface TransportationBooking {
   id: number;
@@ -58,6 +74,7 @@ export interface CreateTransportationBookingData {
     vehicleType: string;
     price: number;
     notes?: string;
+    meta?: TransportationRouteMeta | null;
     /** Existing route id, lets the server keep its driver/vehicle assignment */
     id?: number | string;
     driverName?: string;

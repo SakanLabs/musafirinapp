@@ -66,6 +66,13 @@ export async function ensureTablesExist() {
         END IF;
       END $$;
     `;
+    await client`
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'transportation_routes') THEN
+          ALTER TABLE transportation_routes ADD COLUMN IF NOT EXISTS meta JSONB;
+        END IF;
+      END $$;
+    `;
 
     // 2. manual_invoices
     await client`

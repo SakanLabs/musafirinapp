@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { PageLayout } from "@/components/layout/PageLayout";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { formatOperationalDate, OPERATIONAL_TIMEZONE } from "@/lib/date";
+import { formatHhrPassengersSummary } from "@/components/transportation/HhrPassengerPricingFields";
 import { authService } from "@/lib/auth";
 import { 
   useTransportationBooking, 
@@ -194,9 +195,19 @@ function TransportationBookingDetailPage() {
 
     const sections = groups.map((group, idx) => {
       const header = idx === 0 ? `Order\n${group.vehicleLabel}` : group.vehicleLabel;
-      const routeBlocks = group.routes.map(
-        (route) => `${formatPickupDateAndTime(route.pickupDateTime)}\n${route.originLocation} - ${route.destinationLocation}`
-      );
+      const routeBlocks = group.routes.map((route) => {
+        const paxSummary =
+          route.vehicleType === 'hhr_train'
+            ? formatHhrPassengersSummary(route.meta?.hhrPassengers)
+            : '';
+        return [
+          formatPickupDateAndTime(route.pickupDateTime),
+          `${route.originLocation} - ${route.destinationLocation}`,
+          paxSummary ? `Penumpang: ${paxSummary}` : null,
+        ]
+          .filter(Boolean)
+          .join('\n');
+      });
       return [header, ...routeBlocks].join('\n\n');
     });
 
@@ -661,6 +672,30 @@ function TransportationBookingDetailPage() {
                       <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Segment Price</label>
                       <p className="text-xs font-bold text-[#111111]">{formatCurrency(route.price, transportationBooking.currency)}</p>
                     </div>
+                    {route.vehicleType === 'hhr_train' && route.meta?.hhrPassengers && (
+                      <div className="md:col-span-2 lg:col-span-3 rounded-lg border border-zinc-200 bg-zinc-50/70 p-3">
+                        <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5">
+                          Rincian Penumpang & Harga Tiket HHR Train
+                        </label>
+                        <div className="flex flex-wrap gap-2 text-xs">
+                          {route.meta.hhrPassengers.adults > 0 && (
+                            <span className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 font-medium text-zinc-800">
+                              Dewasa: <strong>{route.meta.hhrPassengers.adults} pax</strong> × {formatCurrency(route.meta.hhrPassengers.adultPrice, transportationBooking.currency)}
+                            </span>
+                          )}
+                          {route.meta.hhrPassengers.children > 0 && (
+                            <span className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 font-medium text-zinc-800">
+                              Anak: <strong>{route.meta.hhrPassengers.children} pax</strong> × {formatCurrency(route.meta.hhrPassengers.childPrice, transportationBooking.currency)}
+                            </span>
+                          )}
+                          {route.meta.hhrPassengers.infants > 0 && (
+                            <span className="bg-white border border-zinc-200 rounded-md px-2.5 py-1 font-medium text-zinc-800">
+                              Bayi: <strong>{route.meta.hhrPassengers.infants} pax</strong> × {formatCurrency(route.meta.hhrPassengers.infantPrice, transportationBooking.currency)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     {/* Operational assignment: driver & vehicle */}
                     <div className="md:col-span-2 lg:col-span-3 pt-3 border-t border-gray-100 mt-1">
                       {isEditingDrivers && driverDrafts[route.id] ? (

@@ -237,6 +237,7 @@ transportationApp.post('/', requireAdmin, async (c) => {
             price: (route.price || 0).toString(),
             currency: route.currency || bookingData.currency || 'SAR',
             notes: route.notes || null,
+            meta: route.meta ?? null,
           };
         });
 
@@ -303,6 +304,7 @@ transportationApp.put('/:id', requireAdmin, async (c) => {
             price: (route.price || 0).toString(),
             currency: route.currency || bookingData.currency || 'SAR',
             notes: route.notes || null,
+            meta: route.meta ?? previousById.get(Number(route.id))?.meta ?? null,
             driverName: route.driverName ?? previousById.get(Number(route.id))?.driverName ?? null,
             driverPhone: route.driverPhone ?? previousById.get(Number(route.id))?.driverPhone ?? null,
             vehiclePlateNumber: route.vehiclePlateNumber ?? previousById.get(Number(route.id))?.vehiclePlateNumber ?? null,

@@ -422,6 +422,7 @@ export const transportationRoutes = pgTable('transportation_routes', {
   driverPhone: varchar('driver_phone', { length: 50 }),
   vehiclePlateNumber: varchar('vehicle_plate_number', { length: 50 }),
   notes: text('notes'),
+  meta: jsonb('meta'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
