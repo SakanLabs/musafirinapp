@@ -962,7 +962,63 @@ export async function generateTransportationInvoicePDF(
     };
 
     // Prepare data
-    const totalAmount = parseFloat(invoice.amount || booking.totalAmount || '0');
+    const totalAmount = parseFloat(invoice.amount || booking.totalAmount || '0') || 0;
+    const paidAmountNum = parseFloat(invoice.paidAmount || '0') || 0;
+    const balanceDueNum = Math.max(0, totalAmount - paidAmountNum);
+    const currency = (invoice.currency || booking.currency || 'SAR').toUpperCase();
+
+    // Fetch live BCA exchange rate to IDR (consistent with hotel, visa, and manual invoices)
+    let hasExchangeRate = false;
+    let grandTotalIdr = '';
+    let balanceDueIdr = '';
+    let exchangeRateValue = '';
+
+    if (currency === 'SAR') {
+      try {
+        const { getCurrentSarToIdrRate, formatIdr } = await import('../services/ExchangeRateService');
+        const rateData = await getCurrentSarToIdrRate();
+        grandTotalIdr = formatIdr(Math.round(totalAmount * rateData.rate));
+        balanceDueIdr = formatIdr(Math.round(balanceDueNum * rateData.rate));
+        exchangeRateValue = new Intl.NumberFormat('id-ID').format(rateData.rate);
+        hasExchangeRate = true;
+      } catch (err) {
+        console.warn('Failed to fetch SAR exchange rate for transportation invoice PDF:', err);
+      }
+    } else if (currency === 'USD') {
+      try {
+        const { getCurrentUsdToIdrRate, formatIdr } = await import('../services/ExchangeRateService');
+        const rateData = await getCurrentUsdToIdrRate();
+        grandTotalIdr = formatIdr(Math.round(totalAmount * rateData.rate));
+        balanceDueIdr = formatIdr(Math.round(balanceDueNum * rateData.rate));
+        exchangeRateValue = new Intl.NumberFormat('id-ID').format(rateData.rate);
+        hasExchangeRate = true;
+      } catch (err) {
+        console.warn('Failed to fetch USD exchange rate for transportation invoice PDF:', err);
+      }
+    }
+
+    const formatVehicleLabel = (vt?: string | null) => {
+      switch ((vt || '').toLowerCase()) {
+        case 'hhr_train': return 'HHR Train';
+        case 'gmc': return 'GMC';
+        case 'staria': return 'Staria';
+        case 'hiace': return 'Hiace';
+        case 'coaster': return 'Coaster';
+        case 'bus': return 'Bus';
+        case 'sedan': return 'Sedan';
+        default: return vt || '-';
+      }
+    };
+
+    const formatHhrBreakdown = (meta: any): string => {
+      const p = meta?.hhrPassengers;
+      if (!p) return '';
+      const parts: string[] = [];
+      if (p.adults > 0) parts.push(`${p.adults} Dewasa × ${Number(p.adultPrice || 0).toFixed(2)} ${currency}`);
+      if (p.children > 0) parts.push(`${p.children} Anak × ${Number(p.childPrice || 0).toFixed(2)} ${currency}`);
+      if (p.infants > 0) parts.push(`${p.infants} Bayi × ${Number(p.infantPrice || 0).toFixed(2)} ${currency}`);
+      return parts.join(', ');
+    };
 
     // Determine vehicle type, driver name, driver phone from the first route or combine them
     const firstRoute = routes[0] || {};
@@ -971,27 +1027,38 @@ export async function generateTransportationInvoicePDF(
       invoiceNo: invoice.number,
       invoiceDate: formatDate(invoice.issueDate),
       dueDate: formatDate(invoice.dueDate),
+      currency,
       client: {
         name: client.name,
         email: client.email || booking.customerEmail || '-',
         phone: client.phone || booking.customerPhone || '-',
       },
-      vehicleType: firstRoute.vehicleType || '-',
+      vehicleType: formatVehicleLabel(firstRoute.vehicleType),
       driverName: firstRoute.driverName || '-',
       driverPhone: firstRoute.driverPhone || '-',
       vehiclePlateNumber: firstRoute.vehiclePlateNumber || '-',
       pickupDateTime: firstRoute.pickupDateTime ? formatDateTime(firstRoute.pickupDateTime) : '-',
       originLocation: firstRoute.originLocation || '-',
       destinationLocation: firstRoute.destinationLocation || '-',
-      routes: routes.map(r => ({
-        ...r,
-        pickupDateTime: r.pickupDateTime ? formatDateTime(r.pickupDateTime) : '-',
-        price: parseFloat(r.price).toFixed(2),
-      })),
+      routes: routes.map(r => {
+        const hhrSummary = r.vehicleType === 'hhr_train' ? formatHhrBreakdown(r.meta) : '';
+        const combinedNotes = [hhrSummary, r.notes].filter(Boolean).join(' | ');
+        return {
+          ...r,
+          vehicleType: formatVehicleLabel(r.vehicleType),
+          pickupDateTime: r.pickupDateTime ? formatDateTime(r.pickupDateTime) : '-',
+          price: parseFloat(r.price).toFixed(2),
+          notes: combinedNotes || undefined,
+        };
+      }),
       subtotal: totalAmount.toFixed(2),
       grandTotal: totalAmount.toFixed(2),
-      paidAmount: '0.00',
-      balanceDue: totalAmount.toFixed(2),
+      paidAmount: paidAmountNum.toFixed(2),
+      balanceDue: balanceDueNum.toFixed(2),
+      hasExchangeRate,
+      grandTotalIdr,
+      balanceDueIdr,
+      exchangeRateValue,
 
       bank: {
         bankName: 'Bank Syariah Indonesia',
