@@ -1006,6 +1006,7 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
   hiace: 'Toyota Hiace',
   gmc: 'GMC Yukon',
   coaster: 'Coaster',
+  hhr_train: 'HHR Train',
 };
 
 function formatVehicleTypeLabel(vehicleType?: string | null): string {

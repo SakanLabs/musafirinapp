@@ -367,6 +367,7 @@ function CreateRequestPage() {
                 <option value="van">Van</option>
                 <option value="hiace">Hiace</option>
                 <option value="coaster">Coaster</option>
+                <option value="hhr_train">HHR Train</option>
                 <option value="bus">Bus</option>
               </select>
             </div>

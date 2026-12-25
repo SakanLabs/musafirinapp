@@ -17,6 +17,7 @@ const VEHICLE_TYPES = [
   { value: 'hiace', label: 'Hiace' },
   { value: 'gmc', label: 'GMC' },
   { value: 'coaster', label: 'Coaster' },
+  { value: 'hhr_train', label: 'HHR Train' },
   { value: 'bus', label: 'Bus' }
 ]
 

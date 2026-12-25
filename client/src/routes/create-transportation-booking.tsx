@@ -14,7 +14,7 @@ import { ClientSearchCombobox } from "@/components/clients/ClientSearchCombobox"
 import { useCreateTransportationBooking } from "@/lib/queries/transportationBookings";
 import { useTransportRoutes } from "@/lib/queries/master";
 import { apiClient } from "@/lib/api";
-import { TRANSPORT_LOCATIONS } from "@/lib/constants";
+import { HHR_TRAIN_LOCATIONS, TRANSPORT_LOCATIONS } from "@/lib/constants";
 
 export const Route = createFileRoute("/create-transportation-booking")({
   beforeLoad: async () => {
@@ -80,6 +80,7 @@ function CreateTransportationBookingPage() {
     { value: "gmc", label: "GMC" },
     { value: "coaster", label: "Coaster" },
     { value: "bus", label: "Bus" },
+    { value: "hhr_train", label: "HHR Train" },
   ];
 
   // Effect to validate selected client
@@ -150,11 +151,19 @@ function CreateTransportationBookingPage() {
   };
 
   const handleRouteChange = (routeId: string, field: string, value: string) => {
-    setRoutes(prev => prev.map(route =>
-      route.id === routeId
-        ? { ...route, [field]: value }
-        : route
-    ));
+    setRoutes(prev => prev.map(route => {
+      if (route.id !== routeId) return route;
+      const updated = { ...route, [field]: value };
+      if (field === "vehicleType" && value === "hhr_train") {
+        if (updated.origin && !HHR_TRAIN_LOCATIONS.includes(updated.origin)) {
+          updated.origin = "";
+        }
+        if (updated.destination && !HHR_TRAIN_LOCATIONS.includes(updated.destination)) {
+          updated.destination = "";
+        }
+      }
+      return updated;
+    }));
   };
 
   const handleMasterRouteSelection = (routeId: string, masterRouteId: string) => {
@@ -604,8 +613,8 @@ function CreateTransportationBookingPage() {
                           className="w-full h-10 px-3 border border-[#e5e7eb] rounded-md focus:border-[#111111] focus:ring-1 focus:ring-[#111111] bg-white text-sm text-zinc-800"
                           required
                         >
-                          <option value="">Pilih Lokasi Asal</option>
-                          {TRANSPORT_LOCATIONS.map((loc) => (
+                          <option value="">{route.vehicleType === "hhr_train" ? "Pilih Stasiun Asal" : "Pilih Lokasi Asal"}</option>
+                          {(route.vehicleType === "hhr_train" ? HHR_TRAIN_LOCATIONS : TRANSPORT_LOCATIONS).map((loc) => (
                             <option key={`origin-${loc}`} value={loc}>
                               {loc}
                             </option>
@@ -621,8 +630,8 @@ function CreateTransportationBookingPage() {
                           className="w-full h-10 px-3 border border-[#e5e7eb] rounded-md focus:border-[#111111] focus:ring-1 focus:ring-[#111111] bg-white text-sm text-zinc-800"
                           required
                         >
-                          <option value="">Pilih Lokasi Tujuan</option>
-                          {TRANSPORT_LOCATIONS.map((loc) => (
+                          <option value="">{route.vehicleType === "hhr_train" ? "Pilih Stasiun Tujuan" : "Pilih Lokasi Tujuan"}</option>
+                          {(route.vehicleType === "hhr_train" ? HHR_TRAIN_LOCATIONS : TRANSPORT_LOCATIONS).map((loc) => (
                             <option key={`dest-${loc}`} value={loc}>
                               {loc}
                             </option>

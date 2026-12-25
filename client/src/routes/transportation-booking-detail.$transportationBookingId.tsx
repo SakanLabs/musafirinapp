@@ -152,6 +152,7 @@ function TransportationBookingDetailPage() {
       case "hiace": return "Hiace";
       case "gmc": return "GMC";
       case "coaster": return "Coaster";
+      case "hhr_train": return "HHR Train";
       case "bus": return "Bus";
       default: return type;
     }

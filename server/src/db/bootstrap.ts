@@ -59,6 +59,13 @@ export async function ensureTablesExist() {
         END IF;
       END $$;
     `;
+    await client`
+      DO $$ BEGIN
+        IF EXISTS (SELECT 1 FROM pg_type WHERE typname = 'vehicle_type') THEN
+          ALTER TYPE vehicle_type ADD VALUE IF NOT EXISTS 'hhr_train';
+        END IF;
+      END $$;
+    `;
 
     // 2. manual_invoices
     await client`
