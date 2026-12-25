@@ -10,6 +10,14 @@ import { authService } from "@/lib/auth";
 import { useTransportationBooking, useUpdateTransportationBooking } from "@/lib/queries/transportationBookings";
 import { HHR_TRAIN_LOCATIONS, TRANSPORT_LOCATIONS } from "@/lib/constants";
 import { toOperationalDateTimeInput } from "@/lib/date";
+import {
+  HhrPassengerPricingFields,
+  EMPTY_HHR_PASSENGERS,
+  fromHhrMeta,
+  computeHhrTotal,
+  toHhrMeta,
+  type HhrPassengerFormState,
+} from "@/components/transportation/HhrPassengerPricingFields";
 
 export const Route = createFileRoute("/transportation-booking-edit/$transportationBookingId")({
   beforeLoad: async () => {
@@ -32,6 +40,7 @@ interface RouteData {
   driverName?: string;
   driverPhone?: string;
   vehiclePlateNumber?: string;
+  hhrPassengers: HhrPassengerFormState;
 }
 
 function TransportationBookingEditPage() {
@@ -74,6 +83,7 @@ function TransportationBookingEditPage() {
           driverName: route.driverName || undefined,
           driverPhone: route.driverPhone || undefined,
           vehiclePlateNumber: route.vehiclePlateNumber || undefined,
+          hhrPassengers: fromHhrMeta(route.meta),
         })));
       } else {
         // Add default route if no routes exist
@@ -84,7 +94,8 @@ function TransportationBookingEditPage() {
           destinationLocation: "",
           vehicleType: "sedan",
           price: 0,
-          notes: ""
+          notes: "",
+          hhrPassengers: { ...EMPTY_HHR_PASSENGERS },
         }]);
       }
     }
@@ -98,7 +109,8 @@ function TransportationBookingEditPage() {
       destinationLocation: "",
       vehicleType: "sedan",
       price: 0,
-      notes: ""
+      notes: "",
+      hhrPassengers: { ...EMPTY_HHR_PASSENGERS },
     };
     setRoutes([...routes, newRoute]);
   };
@@ -120,9 +132,19 @@ function TransportationBookingEditPage() {
         if (updated.destinationLocation && !HHR_TRAIN_LOCATIONS.includes(updated.destinationLocation)) {
           updated.destinationLocation = '';
         }
+        updated.price = computeHhrTotal(updated.hhrPassengers);
       }
       return updated;
     }));
+  };
+
+  const updateRouteHhr = (routeId: string | number, next: HhrPassengerFormState) => {
+    const hhrTotal = computeHhrTotal(next);
+    setRoutes(routes.map(route =>
+      route.id.toString() === routeId.toString()
+        ? { ...route, hhrPassengers: next, price: hhrTotal }
+        : route
+    ));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -157,8 +179,9 @@ function TransportationBookingEditPage() {
           origin: route.originLocation,
           destination: route.destinationLocation,
           vehicleType: route.vehicleType,
-          price: route.price,
+          price: route.vehicleType === 'hhr_train' ? computeHhrTotal(route.hhrPassengers) : route.price,
           notes: route.notes || undefined,
+          meta: route.vehicleType === 'hhr_train' ? toHhrMeta(route.hhrPassengers) : null,
           id: route.id,
           driverName: route.driverName,
           driverPhone: route.driverPhone,
@@ -396,17 +419,33 @@ function TransportationBookingEditPage() {
                   </div>
                   <div>
                     <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5">
-                      Price (SAR)
+                      {route.vehicleType === 'hhr_train' ? 'Total Harga HHR (SAR)' : 'Price (SAR)'}
                     </label>
-                    <Input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={route.price}
-                      onChange={(e) => updateRoute(route.id, 'price', parseFloat(e.target.value) || 0)}
-                      className="h-10 px-3 border border-[#e5e7eb] rounded-lg bg-white text-sm font-medium text-zinc-950 focus:border-[#111111] focus:ring-1 focus:ring-[#111111] shadow-none"
-                    />
+                    {route.vehicleType === 'hhr_train' ? (
+                      <div className="h-10 px-3 flex items-center justify-between border border-[#e5e7eb] rounded-lg bg-zinc-50 text-sm font-mono font-bold text-zinc-900">
+                        <span>{computeHhrTotal(route.hhrPassengers).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        <span className="text-xs font-sans font-semibold text-zinc-400">SAR</span>
+                      </div>
+                    ) : (
+                      <Input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={route.price}
+                        onChange={(e) => updateRoute(route.id, 'price', parseFloat(e.target.value) || 0)}
+                        className="h-10 px-3 border border-[#e5e7eb] rounded-lg bg-white text-sm font-medium text-zinc-950 focus:border-[#111111] focus:ring-1 focus:ring-[#111111] shadow-none"
+                      />
+                    )}
                   </div>
+                  {route.vehicleType === 'hhr_train' && (
+                    <div className="md:col-span-2 lg:col-span-3">
+                      <HhrPassengerPricingFields
+                        routeId={route.id}
+                        value={route.hhrPassengers}
+                        onChange={(next) => updateRouteHhr(route.id, next)}
+                      />
+                    </div>
+                  )}
                   <div className="md:col-span-2 lg:col-span-3">
                     <label className="block text-[10px] font-bold text-zinc-400 uppercase tracking-wider mb-1.5">
                       Route Segment Notes

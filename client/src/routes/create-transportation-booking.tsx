@@ -15,6 +15,13 @@ import { useCreateTransportationBooking } from "@/lib/queries/transportationBook
 import { useTransportRoutes } from "@/lib/queries/master";
 import { apiClient } from "@/lib/api";
 import { HHR_TRAIN_LOCATIONS, TRANSPORT_LOCATIONS } from "@/lib/constants";
+import {
+  HhrPassengerPricingFields,
+  EMPTY_HHR_PASSENGERS,
+  computeHhrTotal,
+  toHhrMeta,
+  type HhrPassengerFormState,
+} from "@/components/transportation/HhrPassengerPricingFields";
 
 export const Route = createFileRoute("/create-transportation-booking")({
   beforeLoad: async () => {
@@ -35,6 +42,7 @@ interface TransportationRoute {
   vehicleType: string;
   price: string;
   notes: string;
+  hhrPassengers: HhrPassengerFormState;
 }
 
 function CreateTransportationBookingPage() {
@@ -70,6 +78,7 @@ function CreateTransportationBookingPage() {
       vehicleType: "",
       price: "",
       notes: "",
+      hhrPassengers: { ...EMPTY_HHR_PASSENGERS },
     },
   ]);
 
@@ -161,9 +170,20 @@ function CreateTransportationBookingPage() {
         if (updated.destination && !HHR_TRAIN_LOCATIONS.includes(updated.destination)) {
           updated.destination = "";
         }
+        const hhrTotal = computeHhrTotal(updated.hhrPassengers);
+        updated.price = hhrTotal > 0 ? String(hhrTotal) : "";
       }
       return updated;
     }));
+  };
+
+  const handleHhrPassengersChange = (routeId: string, next: HhrPassengerFormState) => {
+    const total = computeHhrTotal(next);
+    setRoutes(prev => prev.map(route =>
+      route.id === routeId
+        ? { ...route, hhrPassengers: next, price: total > 0 ? String(total) : "" }
+        : route
+    ));
   };
 
   const handleMasterRouteSelection = (routeId: string, masterRouteId: string) => {
@@ -248,6 +268,7 @@ function CreateTransportationBookingPage() {
       vehicleType: "",
       price: "",
       notes: "",
+      hhrPassengers: { ...EMPTY_HHR_PASSENGERS },
     };
     setRoutes(prev => [...prev, newRoute]);
   };
@@ -309,7 +330,17 @@ function CreateTransportationBookingPage() {
         if (!route.vehicleType.trim()) {
           newErrors[`route_${index}_vehicleType`] = 'Jenis kendaraan harus diisi';
         }
-        if (!route.price || parseFloat(route.price) <= 0) {
+        if (route.vehicleType === "hhr_train") {
+          const totalPax =
+            (parseInt(route.hhrPassengers.adults, 10) || 0) +
+            (parseInt(route.hhrPassengers.children, 10) || 0) +
+            (parseInt(route.hhrPassengers.infants, 10) || 0);
+          if (totalPax <= 0) {
+            newErrors[`route_${index}_hhr`] = 'Minimal 1 penumpang (Dewasa, Anak, atau Bayi) harus diisi';
+          } else if (computeHhrTotal(route.hhrPassengers) <= 0) {
+            newErrors[`route_${index}_hhr`] = 'Total harga tiket HHR Train harus lebih dari 0';
+          }
+        } else if (!route.price || parseFloat(route.price) <= 0) {
           newErrors[`route_${index}_price`] = 'Harga harus lebih dari 0';
         }
       });
@@ -362,8 +393,11 @@ function CreateTransportationBookingPage() {
             origin: route.origin,
             destination: route.destination,
             vehicleType: route.vehicleType,
-            price: parseFloat(route.price) || 0,
+            price: route.vehicleType === "hhr_train"
+              ? computeHhrTotal(route.hhrPassengers)
+              : (parseFloat(route.price) || 0),
             notes: route.notes,
+            meta: route.vehicleType === "hhr_train" ? toHhrMeta(route.hhrPassengers) : null,
           }))
         : [
             {
@@ -639,31 +673,49 @@ function CreateTransportationBookingPage() {
                         </select>
                       </div>
                       <div>
-                        <Label htmlFor={`price-${route.id}`} className="block text-xs font-semibold text-zinc-700 uppercase tracking-wider mb-2">Harga (SAR) *</Label>
-                        <div className="flex space-x-2 mt-1">
-                          <Input
-                            id={`price-${route.id}`}
-                            type="number"
-                            step="0.01"
-                            min="0"
-                            value={route.price}
-                            onChange={(e) => handleRouteChange(route.id, "price", e.target.value)}
-                            placeholder="0.00"
-                            className="flex-1 h-10 border-[#e5e7eb] rounded-md focus-visible:ring-[#111111] focus-visible:border-[#111111]"
-                            required
-                          />
-                          <Button
-                            type="button"
-                            variant="secondary"
-                            onClick={() => autoFillTransportPricing(route.id)}
-                            title="Auto-Fill dari Master Data"
-                            className="h-10 px-3 border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-800 shadow-none rounded-md"
-                          >
-                            ⚡
-                          </Button>
-                        </div>
+                        <Label htmlFor={`price-${route.id}`} className="block text-xs font-semibold text-zinc-700 uppercase tracking-wider mb-2">
+                          {route.vehicleType === "hhr_train" ? "Total Harga HHR (SAR)" : "Harga (SAR) *"}
+                        </Label>
+                        {route.vehicleType === "hhr_train" ? (
+                          <div className="h-10 px-3 flex items-center justify-between border border-[#e5e7eb] rounded-md bg-zinc-50 text-sm font-mono font-bold text-zinc-900">
+                            <span>{computeHhrTotal(route.hhrPassengers).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            <span className="text-xs font-sans font-semibold text-zinc-400">SAR</span>
+                          </div>
+                        ) : (
+                          <div className="flex space-x-2 mt-1">
+                            <Input
+                              id={`price-${route.id}`}
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              value={route.price}
+                              onChange={(e) => handleRouteChange(route.id, "price", e.target.value)}
+                              placeholder="0.00"
+                              className="flex-1 h-10 border-[#e5e7eb] rounded-md focus-visible:ring-[#111111] focus-visible:border-[#111111]"
+                              required
+                            />
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              onClick={() => autoFillTransportPricing(route.id)}
+                              title="Auto-Fill dari Master Data"
+                              className="h-10 px-3 border border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-800 shadow-none rounded-md"
+                            >
+                              ⚡
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     </div>
+
+                    {route.vehicleType === "hhr_train" && (
+                      <HhrPassengerPricingFields
+                        routeId={route.id}
+                        value={route.hhrPassengers}
+                        onChange={(next) => handleHhrPassengersChange(route.id, next)}
+                        error={errors[`route_${index}_hhr`]}
+                      />
+                    )}
 
                     <div className="mt-4">
                       <Label htmlFor={`routeNotes-${route.id}`} className="block text-xs font-semibold text-zinc-700 uppercase tracking-wider mb-2">Catatan Rute</Label>
