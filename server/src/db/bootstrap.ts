@@ -74,6 +74,14 @@ export async function ensureTablesExist() {
       END $$;
     `;
 
+    await client`
+      CREATE TABLE IF NOT EXISTS document_sequences (
+        scope VARCHAR(100) PRIMARY KEY,
+        last_value INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
     // 2. manual_invoices
     await client`
       CREATE TABLE IF NOT EXISTS manual_invoices (

@@ -10,6 +10,7 @@ import type { NewInvoice, NewDepositTransaction, NewInvoicePayment, NewManualInv
 import { ReceiptService } from '../services/ReceiptService';
 import { getCurrentSarToIdrRate } from '../services/ExchangeRateService';
 import { notificationService } from '../services/NotificationService';
+import { nextDocumentNumber } from '../services/DocumentNumberService';
 
 const invoiceRoutes = new Hono();
 const receiptService = new ReceiptService();
@@ -173,7 +174,7 @@ invoiceRoutes.get('/booking/:bookingId', requireAdminOrFinance, async (c) => {
     const bookingData = booking[0]!;
 
     // Generate invoice number
-    const invoiceNumber = generateInvoiceNumber();
+    const invoiceNumber = await nextDocumentNumber('INV');
 
     // Calculate dates
     const issueDate = new Date();
@@ -1272,8 +1273,7 @@ async function convertToTargetCurrency(
 type MergeBookingServiceType = 'hotel' | 'transportation' | 'muthowif';
 
 // Unique per call even when several invoices are created in the same millisecond
-const sourceInvoiceNumber = (prefix: string, index: number) =>
-  `${prefix}-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}${index}`;
+const sourceInvoiceNumber = (prefix: string) => nextDocumentNumber(prefix);
 
 /**
  * Returns the active invoice of a booking, creating a draft one when the booking has none yet,
@@ -1297,7 +1297,7 @@ async function getOrCreateBookingInvoice(serviceType: MergeBookingServiceType, b
     const extraTotal = extras.reduce((sum, item) => sum + (Number((item as any).subtotal ?? 0) || 0), 0);
 
     const [created] = await db.insert(invoices).values({
-      number: generateInvoiceNumber().replace(/(\d+)$/, `$1${index}`),
+      number: await nextDocumentNumber('INV'),
       bookingId,
       amount: ((Number(booking.totalAmount) || 0) + extraTotal).toFixed(2),
       currency: 'SAR',
@@ -1318,7 +1318,7 @@ async function getOrCreateBookingInvoice(serviceType: MergeBookingServiceType, b
     const [booking] = await db.select().from(transportationBookings).where(eq(transportationBookings.id, bookingId)).limit(1);
     if (!booking) return null;
     const [created] = await db.insert(transportationInvoices).values({
-      number: sourceInvoiceNumber('TI', index),
+      number: await sourceInvoiceNumber('TI'),
       transportationBookingId: bookingId,
       amount: booking.totalAmount || '0',
       currency: booking.currency || 'SAR',
@@ -1337,7 +1337,7 @@ async function getOrCreateBookingInvoice(serviceType: MergeBookingServiceType, b
   const [booking] = await db.select().from(muthowifBookings).where(eq(muthowifBookings.id, bookingId)).limit(1);
   if (!booking) return null;
   const [created] = await db.insert(muthowifInvoices).values({
-    number: sourceInvoiceNumber('MBI', index),
+    number: await sourceInvoiceNumber('MBI'),
     muthowifBookingId: bookingId,
     amount: booking.totalAmount,
     currency: booking.currency || 'SAR',
@@ -1670,10 +1670,8 @@ invoiceRoutes.post('/merge', requireAdminOrFinance, async (c) => {
       });
     }
 
-    // Generate merged invoice number: INV-MRG-YYYY-XXXXXX
-    const year = new Date().getFullYear();
-    const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-    const invoiceNumber = `INV-MRG-${year}-${randomSuffix}`;
+    // Generate merged invoice number: INV-MRG-YYYYMM-0001
+    const invoiceNumber = await nextDocumentNumber('INV-MRG');
 
     const effectiveIssueDate = issueDate ? new Date(issueDate) : new Date();
     const effectiveDueDate = new Date(dueDate);
@@ -1792,10 +1790,8 @@ invoiceRoutes.post('/manual', requireAdminOrFinance, async (c) => {
       };
     });
 
-    // Generate unique invoice number: INV-MAN-YYYY-XXXXXX
-    const year = new Date().getFullYear();
-    const randomSuffix = Math.floor(100000 + Math.random() * 900000);
-    const invoiceNumber = `INV-MAN-${year}-${randomSuffix}`;
+    // Generate unique invoice number: INV-MAN-YYYYMM-0001
+    const invoiceNumber = await nextDocumentNumber('INV-MAN');
 
     const effectiveIssueDate = issueDate ? new Date(issueDate) : new Date();
     const effectiveDueDate = new Date(dueDate);
@@ -2163,7 +2159,7 @@ invoiceRoutes.post('/manual/:id/pay', requireAdminOrFinance, async (c) => {
         terminLabel = 'Termin #1 (Uang Muka / DP)';
       }
 
-      const receiptNumber = `RCP-MAN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+      const receiptNumber = await nextDocumentNumber('RCP-MAN', { executor: tx });
 
       const [paymentRecord] = await tx
         .insert(manualInvoicePayments)
@@ -2691,7 +2687,7 @@ invoiceRoutes.post('/:bookingId/generate', requireAdminOrFinance, async (c) => {
     const bookingData = booking[0]!;
 
     // Generate invoice number
-    const invoiceNumber = generateInvoiceNumber();
+    const invoiceNumber = await nextDocumentNumber('INV');
 
     // Calculate dates
     const issueDate = customInvoiceDate;
@@ -3173,7 +3169,7 @@ invoiceRoutes.post('/:invoiceId/pay', requireAdminOrFinance, async (c) => {
             terminLabel = 'Termin #1 (Uang Muka / DP)';
           }
 
-          const receiptNumber = `RCP-MAN-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`;
+          const receiptNumber = await nextDocumentNumber('RCP-MAN', { executor: tx });
 
           const [paymentRecord] = await tx
             .insert(manualInvoicePayments)

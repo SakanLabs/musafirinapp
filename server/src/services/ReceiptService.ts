@@ -3,6 +3,7 @@ import { receipts, bookings, clients, invoices, bookingItems, invoicePayments } 
 import { eq, desc } from 'drizzle-orm';
 import { generateReceiptPDF } from '../utils/pdf';
 import { generateReceiptNumber } from '../utils/pdf';
+import { nextDocumentNumber } from './DocumentNumberService';
 import type { Receipt, NewReceipt } from '../db/schema';
 
 interface ReceiptTemplateData {
@@ -83,7 +84,7 @@ export class ReceiptService {
       const invoiceData = await this.getInvoiceForBooking(bookingId);
 
       // Generate receipt number
-      const receiptNumber = generateReceiptNumber();
+      const receiptNumber = await nextDocumentNumber('RCP');
 
       // Calculate amounts
       const totalAmount = booking.totalAmount;
@@ -216,7 +217,7 @@ export class ReceiptService {
       }
 
       // Create receipt with per-payment amount
-      const receiptNumber = generateReceiptNumber();
+      const receiptNumber = await nextDocumentNumber('RCP');
       const newReceipt: NewReceipt = {
         number: receiptNumber,
         bookingId: booking.id,

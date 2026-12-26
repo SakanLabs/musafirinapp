@@ -3,6 +3,7 @@ import { db } from "../db";
 import { customLaRequests, bookings, transportationBookings, serviceOrders, hotels, user, bookingItems, transportationRoutes } from "../db/schema";
 import { eq, desc } from "drizzle-orm";
 import { requireAdmin } from "../middleware/auth";
+import { nextDocumentNumber } from "../services/DocumentNumberService";
 
 const app = new Hono();
 
@@ -21,8 +22,8 @@ app.get("/", async (c) => {
   }
 });
 
-const generateBookingCode = (prefix: string) => {
-  return `${prefix}-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+const generateBookingCode = (prefix: string, executor?: any) => {
+  return nextDocumentNumber(prefix, { executor });
 };
 
 // POST /api/custom-la
@@ -31,7 +32,7 @@ app.post("/", async (c) => {
     const body = await c.req.json();
     
     const newRequest = await db.transaction(async (tx) => {
-      const laNumber = generateBookingCode("CLA");
+      const laNumber = await generateBookingCode("CLA", tx);
       
       const newLa = await tx.insert(customLaRequests).values({
         number: laNumber,
@@ -84,7 +85,7 @@ app.post("/", async (c) => {
 
         // Create Makkah Booking
         if (meta.makkahHotelId) {
-          const bCode = generateBookingCode("BKG-MKH");
+          const bCode = await generateBookingCode("BKG-MKH", tx);
           const [mkhBkg] = await tx.insert(bookings).values({
             code: bCode,
             clientId: body.clientId,
@@ -108,7 +109,7 @@ app.post("/", async (c) => {
           let checkoutMadinah = new Date(checkoutMakkah);
           checkoutMadinah.setDate(checkoutMadinah.getDate() + (parseInt(meta.malamMadinah) || 0));
           
-          const bCode = generateBookingCode("BKG-MDN");
+          const bCode = await generateBookingCode("BKG-MDN", tx);
           const [mdnBkg] = await tx.insert(bookings).values({
             code: bCode,
             clientId: body.clientId,
@@ -129,7 +130,7 @@ app.post("/", async (c) => {
 
         // Create Transportation Booking
         if (meta.selectedTransports && meta.selectedTransports.length > 0) {
-          const tCode = generateBookingCode("TRP");
+          const tCode = await generateBookingCode("TRP", tx);
           const [trBkg] = await tx.insert(transportationBookings).values({
             number: tCode,
             clientId: body.clientId,
@@ -162,7 +163,7 @@ app.post("/", async (c) => {
 
         // Create Service Order for Visa/Siskopatuh
         if (meta.visaSiskopatuh) {
-          const soCode = generateBookingCode("SO");
+          const soCode = await generateBookingCode("SO", tx);
           await tx.insert(serviceOrders).values({
             number: soCode,
             clientId: body.clientId,

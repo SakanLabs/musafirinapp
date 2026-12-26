@@ -4,13 +4,14 @@ import { clients, bookings, invoices, bookingItems, transportationBookings, tran
 import { eq, inArray } from "drizzle-orm";
 import { supabaseAuth } from "../middleware/supabaseAuth";
 import { notifyAdminNewBooking } from "../lib/notification";
+import { nextDocumentNumber } from "../services/DocumentNumberService";
 
 const app = new Hono();
 
 app.use("/*", supabaseAuth);
 
-const generateBookingCode = (prefix: string) => {
-  return `${prefix}-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+const generateBookingCode = (prefix: string, executor?: any) => {
+  return nextDocumentNumber(prefix, { executor });
 };
 
 // Helper to get or create client
@@ -73,7 +74,7 @@ async function handleHotelCheckout(c: any, user: any, body: any) {
   }
 
   const newBooking = await db.insert(bookings).values({
-    code: generateBookingCode("BKG-WEB"),
+    code: await generateBookingCode("BKG-WEB"),
     clientId: clientId,
     hotelName: body.hotel.hotelName || "TBD",
     city: body.hotel.city || "Makkah",
@@ -100,7 +101,7 @@ async function handleHotelCheckout(c: any, user: any, body: any) {
   }
 
   await db.insert(invoices).values({
-    number: generateBookingCode("INV-WEB"),
+    number: await generateBookingCode("INV-WEB"),
     bookingId: bookingId,
     amount: calculatedTotalAmount.toFixed(2),
     currency: "SAR",
@@ -161,7 +162,7 @@ async function handleTransportationCheckout(c: any, supabaseUser: any, body: any
 
   // Create transportation booking
   const newBooking = await db.insert(transportationBookings).values({
-    number: generateBookingCode("TB-WEB"),
+    number: await generateBookingCode("TB-WEB"),
     clientId: clientId,
     customerName: body.customerName || supabaseUser.email.split('@')[0] || "Unknown",
     customerPhone: body.customerPhone || null,
@@ -191,7 +192,7 @@ async function handleTransportationCheckout(c: any, supabaseUser: any, body: any
 
   // Create invoice
   await db.insert(transportationInvoices).values({
-    number: generateBookingCode("TINV-WEB"),
+    number: await generateBookingCode("TINV-WEB"),
     transportationBookingId: bookingId,
     amount: totalAmount.toFixed(2),
     currency: body.currency || "SAR",
@@ -311,7 +312,7 @@ async function handleCustomLaCheckout(c: any, supabaseUser: any, body: any) {
   };
 
   const newRequest = await db.transaction(async (tx) => {
-    const laNumber = generateBookingCode("CLA");
+    const laNumber = await generateBookingCode("CLA", tx);
     const [laReq] = await tx.insert(customLaRequests).values({
       number: laNumber,
       clientId: clientId,
@@ -332,7 +333,7 @@ async function handleCustomLaCheckout(c: any, supabaseUser: any, body: any) {
 
     // Auto Create Makkah Booking
     if (body.makkahHotelId) {
-      const bCode = generateBookingCode("BKG-MKH");
+      const bCode = await generateBookingCode("BKG-MKH", tx);
       const [mkhBkg] = await tx.insert(bookings).values({
         code: bCode,
         clientId: clientId,
@@ -361,7 +362,7 @@ async function handleCustomLaCheckout(c: any, supabaseUser: any, body: any) {
       let checkoutMadinah = new Date(checkoutMakkah);
       checkoutMadinah.setDate(checkoutMadinah.getDate() + (parseInt(body.malamMadinah) || 0));
       
-      const bCode = generateBookingCode("BKG-MDN");
+      const bCode = await generateBookingCode("BKG-MDN", tx);
       const [mdnBkg] = await tx.insert(bookings).values({
         code: bCode,
         clientId: clientId,
@@ -387,7 +388,7 @@ async function handleCustomLaCheckout(c: any, supabaseUser: any, body: any) {
 
     // Auto Create Transports
     if (body.selectedTransports && body.selectedTransports.length > 0) {
-      const tCode = generateBookingCode("TRP");
+      const tCode = await generateBookingCode("TRP", tx);
         const [trBkg] = await tx.insert(transportationBookings).values({
           number: tCode,
           clientId: clientId,
@@ -419,7 +420,7 @@ async function handleCustomLaCheckout(c: any, supabaseUser: any, body: any) {
 
     // Auto Create Visa Service Order
     if (body.visaSiskopatuh) {
-      const soCode = generateBookingCode("SO");
+      const soCode = await generateBookingCode("SO", tx);
       await tx.insert(serviceOrders).values({
         number: soCode,
         clientId: clientId,

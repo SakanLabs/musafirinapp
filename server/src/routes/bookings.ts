@@ -4,6 +4,7 @@ import { db } from '../db';
 import { bookings, bookingItems, bookingItemPricingPeriods, clients, clientDeposits, depositTransactions, invoices, invoicePayments, receipts, vouchers, operationalCosts, notificationLogs } from '../db/schema';
 import { requireAdmin } from '../middleware/auth';
 import { generateBookingCode } from '../utils/pdf';
+import { nextDocumentNumber } from '../services/DocumentNumberService';
 import type { NewBooking, NewBookingItem, NewBookingItemPricingPeriod, NewClient, NewDepositTransaction, NewInvoicePayment } from '../db/schema';
 import { ReceiptService } from '../services/ReceiptService';
 import { notifyAdminNewBooking } from '../lib/notification';
@@ -772,7 +773,7 @@ bookingRoutes.post('/', requireAdmin, async (c) => {
 
       // Create booking
       const newBooking: NewBooking = {
-        code: generateBookingCode(),
+        code: await nextDocumentNumber('BK'),
         clientId: clientRecord!.id,
         hotelName: booking.hotelName,
         city: booking.city,

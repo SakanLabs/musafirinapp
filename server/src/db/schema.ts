@@ -1348,6 +1348,13 @@ export const agentRequestInvoices = pgTable('agent_request_invoices', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// Atomic per-prefix monthly document sequence counters (e.g. scope = 'INV-202612' -> 1, 2, 3...)
+export const documentSequences = pgTable('document_sequences', {
+  scope: varchar('scope', { length: 100 }).primaryKey(),
+  lastValue: integer('last_value').default(0).notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 // Agent Portal Relations
 export const agentCompanyProfilesRelations = relations(agentCompanyProfiles, ({ one }) => ({
   user: one(user, {
