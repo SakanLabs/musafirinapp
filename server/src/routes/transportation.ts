@@ -41,6 +41,7 @@ transportationApp.get('/', requireAdmin, async (c) => {
         currency: transportationBookings.currency,
         status: transportationBookings.status,
         notes: transportationBookings.notes,
+        meta: transportationBookings.meta,
         createdAt: transportationBookings.createdAt,
         updatedAt: transportationBookings.updatedAt,
       })
@@ -329,6 +330,107 @@ transportationApp.put('/:id', requireAdmin, async (c) => {
   } catch (error) {
     console.error('Error updating transportation booking:', error);
     return c.json({ error: 'Failed to update transportation booking' }, 500);
+  }
+});
+
+const VALID_TRANSPORT_ORDER_PROGRESS = [
+  'belum_diorder',
+  'ordered_to_syarikah',
+  'paid_to_syarikah',
+  'completed',
+] as const;
+
+// PATCH /api/transportation/:id/order-progress - Update operational order progress to Syarikah
+transportationApp.patch('/:id/order-progress', requireAdmin, async (c) => {
+  try {
+    const id = parseInt(c.req.param('id'), 10);
+    if (!id || isNaN(id)) {
+      return c.json({ error: 'Invalid transportation booking ID' }, 400);
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const { status, syarikahInvoiceNumber, notes } = body as {
+      status?: string;
+      syarikahInvoiceNumber?: string;
+      notes?: string;
+    };
+
+    if (!status || !(VALID_TRANSPORT_ORDER_PROGRESS as readonly string[]).includes(status)) {
+      return c.json({ error: 'Status order tidak valid' }, 400);
+    }
+
+    const [existing] = await db
+      .select()
+      .from(transportationBookings)
+      .where(eq(transportationBookings.id, id))
+      .limit(1);
+
+    if (!existing) {
+      return c.json({ error: 'Transportation booking not found' }, 404);
+    }
+
+    const currentMeta =
+      existing.meta && typeof existing.meta === 'object'
+        ? { ...(existing.meta as Record<string, any>) }
+        : {};
+    const prevProgress =
+      currentMeta.orderProgress && typeof currentMeta.orderProgress === 'object'
+        ? { ...currentMeta.orderProgress }
+        : {};
+
+    const cleanSyarikahInv =
+      syarikahInvoiceNumber !== undefined
+        ? syarikahInvoiceNumber.trim()
+        : (prevProgress.syarikahInvoiceNumber || '');
+
+    const cleanNotes = typeof notes === 'string' && notes.trim() ? notes.trim() : undefined;
+    const nowIso = new Date().toISOString();
+    const currentUser = (c as any).get?.('user');
+    const updatedBy = currentUser?.name || currentUser?.email || 'Admin';
+
+    const existingHistory = Array.isArray(prevProgress.history) ? prevProgress.history : [];
+    const nextHistory = [
+      {
+        status,
+        ...(cleanSyarikahInv ? { syarikahInvoiceNumber: cleanSyarikahInv } : {}),
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
+        updatedAt: nowIso,
+        updatedBy,
+      },
+      ...existingHistory,
+    ].slice(0, 50);
+
+    currentMeta.orderProgress = {
+      status,
+      ...(cleanSyarikahInv ? { syarikahInvoiceNumber: cleanSyarikahInv } : {}),
+      ...(cleanNotes ? { notes: cleanNotes } : {}),
+      updatedAt: nowIso,
+      history: nextHistory,
+    };
+
+    const nextBookingStatus =
+      status === 'completed' && existing.status !== 'cancelled'
+        ? 'completed'
+        : existing.status;
+
+    const [updated] = await db
+      .update(transportationBookings)
+      .set({
+        meta: currentMeta,
+        status: nextBookingStatus,
+        updatedAt: new Date(),
+      })
+      .where(eq(transportationBookings.id, id))
+      .returning();
+
+    return c.json({
+      success: true,
+      data: updated,
+      message: 'Status order transportasi berhasil diperbarui',
+    });
+  } catch (error) {
+    console.error('Error updating transportation order progress:', error);
+    return c.json({ error: 'Gagal memperbarui status order transportasi' }, 500);
   }
 });
 

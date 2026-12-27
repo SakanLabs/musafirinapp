@@ -404,6 +404,7 @@ export const transportationBookings = pgTable('transportation_bookings', {
   totalAmount: decimal('total_amount', { precision: 10, scale: 2 }).notNull(),
   currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
   notes: text('notes'),
+  meta: jsonb('meta'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

@@ -11,6 +11,9 @@ import { formatCurrency, formatDate } from "@/lib/utils";
 import { authService } from "@/lib/auth";
 import {
   useTransportationBookings,
+  TRANSPORTATION_ORDER_PROGRESS_STEPS,
+  getTransportOrderProgressMeta,
+  getTransportOrderProgressStatus,
   type TransportationBookingListItem,
 } from "@/lib/queries/transportationBookings";
 import { apiClient } from "@/lib/api";
@@ -66,6 +69,7 @@ function TransportationBookingsPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [paymentFilter, setPaymentFilter] = useState("all");
+  const [orderProgressFilter, setOrderProgressFilter] = useState("all");
 
   const { data: transportationBookings = [], isLoading, error } = useTransportationBookings();
 
@@ -76,26 +80,36 @@ function TransportationBookingsPage() {
         .map((r) => `${r.originLocation} ${r.destinationLocation} ${r.vehicleType} ${formatVehicleLabel(r.vehicleType)}`)
         .join(" ")
         .toLowerCase();
+      const syarikahInv = (booking.meta?.orderProgress?.syarikahInvoiceNumber || "").toLowerCase();
       const matchesSearch =
         !q ||
         booking.number.toLowerCase().includes(q) ||
         booking.customerName.toLowerCase().includes(q) ||
         (booking.customerPhone || "").toLowerCase().includes(q) ||
+        syarikahInv.includes(q) ||
         routeText.includes(q);
 
       const matchesStatus = statusFilter === "all" || booking.status === statusFilter;
       const effectivePaymentStatus = booking.paymentStatus || "unpaid";
       const matchesPayment = paymentFilter === "all" || effectivePaymentStatus === paymentFilter;
+      const currentOrderProgress = getTransportOrderProgressStatus(booking.meta);
+      const matchesOrderProgress =
+        orderProgressFilter === "all" || currentOrderProgress === orderProgressFilter;
 
-      return matchesSearch && matchesStatus && matchesPayment;
+      return matchesSearch && matchesStatus && matchesPayment && matchesOrderProgress;
     });
-  }, [transportationBookings, searchTerm, statusFilter, paymentFilter]);
+  }, [transportationBookings, searchTerm, statusFilter, paymentFilter, orderProgressFilter]);
 
-  const hasActiveFilters = Boolean(searchTerm.trim()) || statusFilter !== "all" || paymentFilter !== "all";
+  const hasActiveFilters =
+    Boolean(searchTerm.trim()) ||
+    statusFilter !== "all" ||
+    paymentFilter !== "all" ||
+    orderProgressFilter !== "all";
   const resetFilters = () => {
     setSearchTerm("");
     setStatusFilter("all");
     setPaymentFilter("all");
+    setOrderProgressFilter("all");
   };
 
   const handleDownloadInvoice = async (bookingId: number) => {
@@ -240,6 +254,31 @@ function TransportationBookingsPage() {
       ),
     },
     {
+      key: "orderProgress",
+      header: "Status Order",
+      width: "w-44",
+      render: (booking) => {
+        const progressStatus = getTransportOrderProgressStatus(booking.meta);
+        const progressMeta = getTransportOrderProgressMeta(progressStatus);
+        const syarikahInv = booking.meta?.orderProgress?.syarikahInvoiceNumber;
+        return (
+          <div className="space-y-1">
+            <Badge
+              variant="outline"
+              className={`text-[10px] font-semibold py-0.5 px-2 rounded-md shadow-none ${progressMeta.badgeClass}`}
+            >
+              {progressMeta.shortLabel}
+            </Badge>
+            {syarikahInv && (
+              <div className="text-[10px] font-mono text-zinc-500">
+                Inv: {syarikahInv}
+              </div>
+            )}
+          </div>
+        );
+      },
+    },
+    {
       key: "status",
       header: "Status",
       sortable: true,
@@ -321,8 +360,22 @@ function TransportationBookingsPage() {
         <ListToolbar
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
-          searchPlaceholder="Cari berdasarkan nomor booking, nama, telepon, atau rute..."
+          searchPlaceholder="Cari nomor booking, nama, telepon, rute, atau no. invoice syarikah..."
           filters={[
+            {
+              key: "orderProgress",
+              label: "Filter Status Order Syarikah",
+              value: orderProgressFilter,
+              onChange: setOrderProgressFilter,
+              options: [
+                { value: "all", label: "Order Syarikah: Semua" },
+                { value: "belum_diorder", label: "Belum Diorder" },
+                ...TRANSPORTATION_ORDER_PROGRESS_STEPS.map((s) => ({
+                  value: s.value,
+                  label: s.label,
+                })),
+              ],
+            },
             {
               key: "status",
               label: "Filter Status",
