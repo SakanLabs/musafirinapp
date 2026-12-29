@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { sql, eq } from 'drizzle-orm';
 import { db } from '../db';
-import { bookings, invoices, vouchers, clients, bookingItems } from '../db/schema';
+import { bookings, invoices, vouchers, clients, bookingItems, refunds } from '../db/schema';
 import { requireAdmin } from '../middleware/auth';
 
 const reportsRoutes = new Hono();
@@ -42,14 +42,30 @@ reportsRoutes.get('/summary', requireAdmin, async (c) => {
       .where(sql`${bookings.bookingStatus} = 'confirmed' AND ${bookings.checkOut} <= NOW()`);
     const completedBookings = completedBookingsRes?.count || 0;
 
-    // 2. Gross Revenue (Total Accrued Platform Billing from confirmed/paid/partial bookings)
+    // 2. Net Revenue (Gross confirmed booking revenue minus completed outbound refunds in SAR)
     const [revenueResult] = await db
       .select({ 
         total: sql<string>`COALESCE(SUM(CAST(${bookings.totalAmount} AS DECIMAL)), 0)` 
       })
       .from(bookings)
       .where(sql`${bookings.bookingStatus} = 'confirmed'`);
-    const totalRevenue = parseFloat(revenueResult?.total || '0');
+    const grossRevenue = parseFloat(revenueResult?.total || '0');
+
+    const refundSarExpr = sql<string>`COALESCE(SUM(
+      CASE
+        WHEN UPPER(${refunds.currency}) = 'SAR' THEN CAST(${refunds.refundAmount} AS DECIMAL)
+        WHEN UPPER(${refunds.currency}) = 'USD' THEN CAST(${refunds.refundAmount} AS DECIMAL) * 3.75
+        WHEN UPPER(${refunds.currency}) = 'IDR' THEN CAST(${refunds.refundAmount} AS DECIMAL) / COALESCE(NULLIF(CAST(${refunds.exchangeRate} AS DECIMAL), 0), 4500)
+        ELSE 0
+      END
+    ), 0)`;
+
+    const [refundsResult] = await db
+      .select({ total: refundSarExpr })
+      .from(refunds)
+      .where(sql`${refunds.direction} = 'to_customer' AND ${refunds.status} = 'completed'`);
+    const totalRefunds = parseFloat(refundsResult?.total || '0');
+    const totalRevenue = Math.max(0, Number((grossRevenue - totalRefunds).toFixed(2)));
 
     // 3. Invoices Tracking Breakdown
     const [invoicesRes] = await db
@@ -138,11 +154,27 @@ reportsRoutes.get('/summary', requireAdmin, async (c) => {
       .groupBy(sql`TO_CHAR(${bookings.createdAt}, 'YYYY-MM')`, sql`TO_CHAR(${bookings.createdAt}, 'Mon YYYY')`, sql`DATE_TRUNC('month', ${bookings.createdAt})`)
       .orderBy(sql`DATE_TRUNC('month', ${bookings.createdAt}) ASC`);
 
-    let monthlyRevenue = monthlyRevenueResult.map(m => ({
-      month: m.monthName,
-      revenue: parseFloat(m.revenue),
-      bookings: Number(m.bookingsCount),
-    }));
+    const monthlyRefundsResult = await db
+      .select({
+        monthYear: sql<string>`TO_CHAR(COALESCE(${refunds.refundedAt}, ${refunds.createdAt}), 'YYYY-MM')`,
+        refundTotal: refundSarExpr,
+      })
+      .from(refunds)
+      .where(sql`${refunds.direction} = 'to_customer' AND ${refunds.status} = 'completed'`)
+      .groupBy(sql`TO_CHAR(COALESCE(${refunds.refundedAt}, ${refunds.createdAt}), 'YYYY-MM')`);
+
+    const monthlyRefundMap = new Map(
+      monthlyRefundsResult.map((r) => [r.monthYear, parseFloat(r.refundTotal || '0')])
+    );
+
+    let monthlyRevenue = monthlyRevenueResult.map(m => {
+      const monthRefund = monthlyRefundMap.get(m.monthYear) || 0;
+      return {
+        month: m.monthName,
+        revenue: Math.max(0, Number((parseFloat(m.revenue) - monthRefund).toFixed(2))),
+        bookings: Number(m.bookingsCount),
+      };
+    });
 
     // If monthlyRevenue is empty, fallback to current month
     if (monthlyRevenue.length === 0) {
@@ -156,6 +188,8 @@ reportsRoutes.get('/summary', requireAdmin, async (c) => {
     return c.json({
       totalBookings,
       totalRevenue,
+      grossRevenue,
+      totalRefunds,
       pendingBookings,
       confirmedBookings,
       completedBookings,

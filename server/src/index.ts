@@ -16,6 +16,7 @@ import costsRoutes from "./routes/costs";
 import clientRoutes from "./routes/clients";
 import depositRoutes from "./routes/deposits";
 import receiptRoutes from "./routes/receipts";
+import refundRoutes from "./routes/refunds";
 import serviceOrderRoutes from "./routes/serviceOrders";
 import transportationRoutes from "./routes/transportation";
 import bookingServiceItemsRoutes from "./routes/bookingServiceItems";
@@ -91,6 +92,7 @@ export const app = new Hono()
   .route("/api/clients", clientRoutes)
   .route("/api/deposits", depositRoutes)
   .route("/api/receipts", receiptRoutes)
+  .route("/api/refunds", refundRoutes)
   .route("/api/service-orders", serviceOrderRoutes)
   .route("/api/transportation", transportationRoutes)
   .route("/api/booking-service-items", bookingServiceItemsRoutes)
