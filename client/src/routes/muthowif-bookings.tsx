@@ -29,13 +29,17 @@ function MuthowifBookingsPage() {
   const [paymentFilter, setPaymentFilter] = useState("all")
 
   const filteredBookings = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return bookings.filter((b: any) => {
-      const matchesSearch =
-        !q ||
-        (b.number || "").toLowerCase().includes(q) ||
-        (b.guestName || "").toLowerCase().includes(q) ||
-        (b.events || []).join(", ").toLowerCase().includes(q)
+      const haystack = [
+        b.number || "",
+        b.clientName || "",
+        b.guestName || "",
+        (b.events || []).join(" "),
+      ]
+        .join(" ")
+        .toLowerCase()
+      const matchesSearch = tokens.length === 0 || tokens.every((t) => haystack.includes(t))
       const matchesStatus = statusFilter === "all" || b.status === statusFilter
       const effectivePayment = b.paymentStatus || "unpaid"
       const matchesPayment = paymentFilter === "all" || effectivePayment === paymentFilter
@@ -61,8 +65,26 @@ function MuthowifBookingsPage() {
       ),
     },
     {
+      key: "clientName",
+      header: "Agen",
+      sortable: true,
+      render: (booking) => {
+        const agent = (booking.clientName || "").trim()
+        const guest = (booking.guestName || "").trim()
+        const isAgentOrder = Boolean(agent && guest && agent.toLowerCase() !== guest.toLowerCase())
+        if (!isAgentOrder) {
+          return <span className="text-xs text-zinc-400">-</span>
+        }
+        return (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
+            {agent}
+          </span>
+        )
+      },
+    },
+    {
       key: "guestName",
-      header: "Guest Details",
+      header: "Tamu",
       sortable: true,
       render: (booking) => (
         <div>
@@ -187,7 +209,7 @@ function MuthowifBookingsPage() {
         <ListToolbar
           searchValue={search}
           onSearchChange={setSearch}
-          searchPlaceholder="Cari nomor order, nama tamu, atau event..."
+          searchPlaceholder="Cari nomor order, nama agen, nama tamu (bisa kombinasi 'agen tamu'), atau event..."
           filters={[
             {
               key: "status",

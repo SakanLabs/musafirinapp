@@ -173,24 +173,28 @@ const muthowifBookingsApp = new Hono();
 // GET /api/muthowif-bookings - List all muthowif bookings
 muthowifBookingsApp.get('/', requireAdmin, async (c) => {
   try {
-    const result = await db
-      .select()
+    const rows = await db
+      .select({
+        booking: muthowifBookings,
+        clientName: clients.name,
+      })
       .from(muthowifBookings)
+      .leftJoin(clients, eq(muthowifBookings.clientId, clients.id))
       .orderBy(desc(muthowifBookings.createdAt));
 
-    const ids = result.map((b) => b.id);
+    const ids = rows.map((r) => r.booking.id);
     const invoiceRows = ids.length > 0
       ? await db.select().from(muthowifInvoices).where(inArray(muthowifInvoices.muthowifBookingId, ids))
       : [];
 
-    const withPayment = result.map((booking) => {
+    const withPayment = rows.map(({ booking, clientName }) => {
       const active = invoiceRows.filter((inv) => inv.muthowifBookingId === booking.id && inv.status !== 'cancelled');
       const totalAmount = active.length > 0
         ? active.reduce((sum, inv) => sum + parseFloat(inv.amount || '0'), 0)
         : parseFloat(booking.totalAmount || '0');
       const paidAmount = active.reduce((sum, inv) => sum + parseFloat(inv.paidAmount || '0'), 0);
       const paymentStatus = paidAmount >= totalAmount && totalAmount > 0 ? 'paid' : paidAmount > 0 ? 'partial' : 'unpaid';
-      return { ...booking, paidAmount: paidAmount.toFixed(2), paymentStatus };
+      return { ...booking, clientName: clientName || null, paidAmount: paidAmount.toFixed(2), paymentStatus };
     });
 
     return c.json(withPayment);
