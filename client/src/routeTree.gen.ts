@@ -16,6 +16,7 @@ import { Route as StoreRouteImport } from './routes/store'
 import { Route as ServiceOrdersRouteImport } from './routes/service-orders'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as RefundsRouteImport } from './routes/refunds'
 import { Route as ReceiptsRouteImport } from './routes/receipts'
 import { Route as ReceiptDetailRouteImport } from './routes/receipt-detail'
 import { Route as ProfileRouteImport } from './routes/profile'
@@ -130,6 +131,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const RegisterRoute = RegisterRouteImport.update({
   id: '/register',
   path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RefundsRoute = RefundsRouteImport.update({
+  id: '/refunds',
+  path: '/refunds',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ReceiptsRoute = ReceiptsRouteImport.update({
@@ -585,6 +591,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/receipt-detail': typeof ReceiptDetailRoute
   '/receipts': typeof ReceiptsRoute
+  '/refunds': typeof RefundsRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/service-orders': typeof ServiceOrdersRouteWithChildren
@@ -673,6 +680,7 @@ export interface FileRoutesByTo {
   '/profile': typeof ProfileRoute
   '/receipt-detail': typeof ReceiptDetailRoute
   '/receipts': typeof ReceiptsRoute
+  '/refunds': typeof RefundsRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/service-orders': typeof ServiceOrdersRouteWithChildren
@@ -761,6 +769,7 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/receipt-detail': typeof ReceiptDetailRoute
   '/receipts': typeof ReceiptsRoute
+  '/refunds': typeof RefundsRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/service-orders': typeof ServiceOrdersRouteWithChildren
@@ -852,6 +861,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/receipt-detail'
     | '/receipts'
+    | '/refunds'
     | '/register'
     | '/reset-password'
     | '/service-orders'
@@ -940,6 +950,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/receipt-detail'
     | '/receipts'
+    | '/refunds'
     | '/register'
     | '/reset-password'
     | '/service-orders'
@@ -1027,6 +1038,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/receipt-detail'
     | '/receipts'
+    | '/refunds'
     | '/register'
     | '/reset-password'
     | '/service-orders'
@@ -1117,6 +1129,7 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   ReceiptDetailRoute: typeof ReceiptDetailRoute
   ReceiptsRoute: typeof ReceiptsRoute
+  RefundsRoute: typeof RefundsRoute
   RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   ServiceOrdersRoute: typeof ServiceOrdersRouteWithChildren
@@ -1195,6 +1208,13 @@ declare module '@tanstack/react-router' {
       path: '/register'
       fullPath: '/register'
       preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refunds': {
+      id: '/refunds'
+      path: '/refunds'
+      fullPath: '/refunds'
+      preLoaderRoute: typeof RefundsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/receipts': {
@@ -1917,6 +1937,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   ReceiptDetailRoute: ReceiptDetailRoute,
   ReceiptsRoute: ReceiptsRoute,
+  RefundsRoute: RefundsRoute,
   RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   ServiceOrdersRoute: ServiceOrdersRouteWithChildren,

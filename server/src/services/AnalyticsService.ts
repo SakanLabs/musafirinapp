@@ -1,5 +1,12 @@
 import { db } from '../db';
-import { bookings, bookingItems, bookingItemPricingPeriods, operationalCosts, hotelCostTemplates } from '../db/schema';
+import {
+  bookings,
+  bookingItems,
+  bookingItemPricingPeriods,
+  operationalCosts,
+  hotelCostTemplates,
+  refunds,
+} from '../db/schema';
 import { eq, gte, lte, and, sql, desc, asc } from 'drizzle-orm';
 
 export interface RevenueData {
@@ -59,6 +66,31 @@ export interface AnalyticsFilters {
 }
 
 export class AnalyticsService {
+  private refundSarSumSql() {
+    return sql<number>`COALESCE(SUM(
+      CASE
+        WHEN UPPER(${refunds.currency}) = 'SAR' THEN CAST(${refunds.refundAmount} AS DECIMAL)
+        WHEN UPPER(${refunds.currency}) = 'USD' THEN CAST(${refunds.refundAmount} AS DECIMAL) * 3.75
+        WHEN UPPER(${refunds.currency}) = 'IDR' THEN CAST(${refunds.refundAmount} AS DECIMAL) / COALESCE(NULLIF(CAST(${refunds.exchangeRate} AS DECIMAL), 0), 4500)
+        ELSE 0
+      END
+    ), 0)`;
+  }
+
+  private buildRefundConditions(direction: 'to_customer' | 'from_vendor', filters: AnalyticsFilters) {
+    const conditions = [
+      eq(refunds.direction, direction),
+      eq(refunds.status, 'completed'),
+    ];
+    if (filters.startDate) {
+      conditions.push(sql`COALESCE(${refunds.refundedAt}, ${refunds.createdAt}) >= ${filters.startDate}`);
+    }
+    if (filters.endDate) {
+      conditions.push(sql`COALESCE(${refunds.refundedAt}, ${refunds.createdAt}) <= ${filters.endDate}`);
+    }
+    return and(...conditions);
+  }
+
   /**
    * Get comprehensive revenue data with filtering options
    */
@@ -79,7 +111,37 @@ export class AnalyticsService {
       .from(bookings)
       .where(totalRevenueWhere);
 
-    const totalRevenue = Number(totalRevenueResult[0]?.totalRevenue || 0);
+    const grossTotalRevenue = Number(totalRevenueResult[0]?.totalRevenue || 0);
+
+    // Deduct completed outbound refunds (to_customer) from revenue
+    const outboundRefundWhere = this.buildRefundConditions('to_customer', filters);
+    const totalRefundResult = filters.city
+      ? await db
+          .select({ total: this.refundSarSumSql() })
+          .from(refunds)
+          .innerJoin(bookings, eq(bookings.id, refunds.referenceId))
+          .where(and(outboundRefundWhere, eq(refunds.serviceType, 'hotel'), sql`${bookings.city} = ${filters.city}`))
+      : await db
+          .select({ total: this.refundSarSumSql() })
+          .from(refunds)
+          .where(outboundRefundWhere);
+
+    const totalOutboundRefunds = Number(totalRefundResult[0]?.total || 0);
+    const totalRevenue = Math.max(0, Number((grossTotalRevenue - totalOutboundRefunds).toFixed(2)));
+
+    // Hotel refunds by city (for city breakdown deduction)
+    const refundsByCityRows = await db
+      .select({
+        city: bookings.city,
+        refundTotal: this.refundSarSumSql(),
+      })
+      .from(refunds)
+      .innerJoin(bookings, eq(bookings.id, refunds.referenceId))
+      .where(and(outboundRefundWhere, eq(refunds.serviceType, 'hotel')))
+      .groupBy(bookings.city);
+    const refundsByCityMap = new Map(
+      refundsByCityRows.map((r) => [r.city, Number(r.refundTotal || 0)])
+    );
 
     // Revenue by city
     const revenueByCityResult = await db
@@ -94,7 +156,8 @@ export class AnalyticsService {
       .orderBy(desc(sql`SUM(${bookings.totalAmount})`));
 
     const revenueByCity = revenueByCityResult.map(row => {
-      const revenue = Number(row.revenue);
+      const cityRefund = refundsByCityMap.get(row.city) || 0;
+      const revenue = Math.max(0, Number((Number(row.revenue) - cityRefund).toFixed(2)));
       const bookingCount = Number(row.bookingCount);
       const averageBookingValue = bookingCount > 0 ? revenue / bookingCount : 0;
       
@@ -107,6 +170,7 @@ export class AnalyticsService {
     });
 
     // Revenue trend (last 30 days)
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const revenueTrendResult = await db
       .select({
         date: sql<string>`DATE(${bookings.createdAt})`,
@@ -117,19 +181,35 @@ export class AnalyticsService {
       .where(
         and(
           whereConditions,
-          gte(bookings.createdAt, new Date(Date.now() - 30 * 24 * 60 * 60 * 1000))
+          gte(bookings.createdAt, thirtyDaysAgo)
         )
       )
       .groupBy(sql`DATE(${bookings.createdAt})`)
       .orderBy(asc(sql`DATE(${bookings.createdAt})`));
 
-    const revenueTrend = revenueTrendResult.map(row => ({
-      date: row.date,
-      revenue: Number(row.revenue),
-      bookingCount: Number(row.bookingCount),
-    }));
+    const refundsByDateRows = await db
+      .select({
+        date: sql<string>`DATE(COALESCE(${refunds.refundedAt}, ${refunds.createdAt}))`,
+        refundTotal: this.refundSarSumSql(),
+      })
+      .from(refunds)
+      .where(and(outboundRefundWhere, sql`COALESCE(${refunds.refundedAt}, ${refunds.createdAt}) >= ${thirtyDaysAgo}`))
+      .groupBy(sql`DATE(COALESCE(${refunds.refundedAt}, ${refunds.createdAt}))`);
+    const refundsByDateMap = new Map(
+      refundsByDateRows.map((r) => [String(r.date), Number(r.refundTotal || 0)])
+    );
+
+    const revenueTrend = revenueTrendResult.map(row => {
+      const dayRefund = refundsByDateMap.get(String(row.date)) || 0;
+      return {
+        date: row.date,
+        revenue: Math.max(0, Number((Number(row.revenue) - dayRefund).toFixed(2))),
+        bookingCount: Number(row.bookingCount),
+      };
+    });
 
     // Revenue by period (monthly for current year)
+    const startOfYear = new Date(new Date().getFullYear(), 0, 1);
     const revenueByPeriodResult = await db
       .select({
         period: sql<string>`TO_CHAR(${bookings.createdAt}, 'YYYY-MM')`,
@@ -139,16 +219,31 @@ export class AnalyticsService {
       .where(
         and(
           whereConditions,
-          gte(bookings.createdAt, new Date(new Date().getFullYear(), 0, 1))
+          gte(bookings.createdAt, startOfYear)
         )
       )
       .groupBy(sql`TO_CHAR(${bookings.createdAt}, 'YYYY-MM')`)
       .orderBy(asc(sql`TO_CHAR(${bookings.createdAt}, 'YYYY-MM')`));
 
-    const revenueByPeriod = revenueByPeriodResult.map(row => ({
-      period: row.period,
-      revenue: Number(row.revenue),
-    }));
+    const refundsByPeriodRows = await db
+      .select({
+        period: sql<string>`TO_CHAR(COALESCE(${refunds.refundedAt}, ${refunds.createdAt}), 'YYYY-MM')`,
+        refundTotal: this.refundSarSumSql(),
+      })
+      .from(refunds)
+      .where(and(outboundRefundWhere, sql`COALESCE(${refunds.refundedAt}, ${refunds.createdAt}) >= ${startOfYear}`))
+      .groupBy(sql`TO_CHAR(COALESCE(${refunds.refundedAt}, ${refunds.createdAt}), 'YYYY-MM')`);
+    const refundsByPeriodMap = new Map(
+      refundsByPeriodRows.map((r) => [r.period, Number(r.refundTotal || 0)])
+    );
+
+    const revenueByPeriod = revenueByPeriodResult.map(row => {
+      const periodRefund = refundsByPeriodMap.get(row.period) || 0;
+      return {
+        period: row.period,
+        revenue: Math.max(0, Number((Number(row.revenue) - periodRefund).toFixed(2))),
+      };
+    });
 
     return {
       totalRevenue,
@@ -164,7 +259,7 @@ export class AnalyticsService {
   async getProfitData(filters: AnalyticsFilters = {}): Promise<ProfitData> {
     const whereConditions = this.buildWhereConditions(filters);
 
-    // Revenue from confirmed bookings only
+    // Revenue from confirmed bookings minus completed outbound refunds
     const revenueWhere = (() => {
       const conds = [eq(bookings.bookingStatus, 'confirmed')];
       if (whereConditions) conds.unshift(whereConditions);
@@ -176,7 +271,29 @@ export class AnalyticsService {
       .from(bookings)
       .where(revenueWhere);
 
-    const totalRevenue = Number(revenueResult[0]?.totalRevenue || 0);
+    const grossRevenue = Number(revenueResult[0]?.totalRevenue || 0);
+
+    const outboundRefundWhere = this.buildRefundConditions('to_customer', filters);
+    const [outboundRefundRes] = filters.city
+      ? await db
+          .select({ total: this.refundSarSumSql() })
+          .from(refunds)
+          .innerJoin(bookings, eq(bookings.id, refunds.referenceId))
+          .where(and(outboundRefundWhere, eq(refunds.serviceType, 'hotel'), sql`${bookings.city} = ${filters.city}`))
+      : await db
+          .select({ total: this.refundSarSumSql() })
+          .from(refunds)
+          .where(outboundRefundWhere);
+    const totalOutboundRefunds = Number(outboundRefundRes?.total || 0);
+    const totalRevenue = Math.max(0, Number((grossRevenue - totalOutboundRefunds).toFixed(2)));
+
+    // Vendor refunds received back reduce net hotel/vendor costs
+    const vendorRefundWhere = this.buildRefundConditions('from_vendor', filters);
+    const [vendorRefundRes] = await db
+      .select({ total: this.refundSarSumSql() })
+      .from(refunds)
+      .where(vendorRefundWhere);
+    const totalVendorRefunds = Number(vendorRefundRes?.total || 0);
 
     // Hotel costs: non-period items (nights * roomCount * hotelCostPrice) - only for confirmed bookings
     const nonPeriodWhere = (() => {
@@ -229,7 +346,10 @@ export class AnalyticsService {
 
     const totalHotelCostsPeriod = Number(hotelCostPeriodResult[0]?.totalHotelCostsPeriod || 0);
 
-    const totalHotelCosts = totalHotelCostsNonPeriod + totalHotelCostsPeriod;
+    const totalHotelCosts = Math.max(
+      0,
+      Number((totalHotelCostsNonPeriod + totalHotelCostsPeriod - totalVendorRefunds).toFixed(2))
+    );
 
     // Get additional operational costs (kept for breakdown but excluded from net profit)
     const additionalCostsQuery = await db

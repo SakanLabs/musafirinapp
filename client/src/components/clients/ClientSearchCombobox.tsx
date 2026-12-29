@@ -123,7 +123,7 @@ export function ClientSearchCombobox({
           type="button"
           disabled={disabled || (isLoading && clients.length === 0)}
           className={cn(
-            "flex-1 h-9 px-3 border border-[#e5e7eb] rounded-md bg-white text-xs font-medium flex items-center justify-between transition-colors outline-none",
+            "flex-1 min-w-0 w-full overflow-hidden h-9 px-3 border border-[#e5e7eb] rounded-md bg-white text-xs font-medium flex items-center justify-between transition-colors outline-none",
             "hover:border-gray-400 focus:border-[#111111] focus:ring-1 focus:ring-[#111111]",
             "disabled:opacity-50 disabled:cursor-not-allowed text-left",
             error ? "border-red-500 ring-1 ring-red-500" : "",

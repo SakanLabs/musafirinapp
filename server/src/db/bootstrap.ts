@@ -85,6 +85,76 @@ export async function ensureTablesExist() {
       );
     `;
 
+    await client`
+      CREATE TABLE IF NOT EXISTS refunds (
+        id SERIAL PRIMARY KEY,
+        number VARCHAR(50) NOT NULL UNIQUE,
+        direction VARCHAR(30) NOT NULL DEFAULT 'to_customer',
+        service_type VARCHAR(40) NOT NULL DEFAULT 'hotel',
+        reference_id INTEGER,
+        reference_number VARCHAR(100),
+        client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+        agent_name VARCHAR(255),
+        guest_name VARCHAR(255) NOT NULL,
+        vendor_name VARCHAR(255),
+        refund_type VARCHAR(20) NOT NULL DEFAULT 'full',
+        reason TEXT NOT NULL,
+        original_paid_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        deduction_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        refund_amount NUMERIC(12, 2) NOT NULL,
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        exchange_rate NUMERIC(12, 2),
+        idr_amount NUMERIC(14, 2),
+        method VARCHAR(30) NOT NULL DEFAULT 'bank_transfer',
+        bank_name VARCHAR(120),
+        bank_account_number VARCHAR(100),
+        bank_account_name VARCHAR(255),
+        transfer_reference VARCHAR(120),
+        status VARCHAR(30) NOT NULL DEFAULT 'requested',
+        vendor_refund_status VARCHAR(30) NOT NULL DEFAULT 'not_applicable',
+        vendor_refund_amount NUMERIC(12, 2),
+        requested_by VARCHAR(255),
+        processed_by VARCHAR(255),
+        refunded_at TIMESTAMP,
+        notes TEXT,
+        meta JSONB,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS vendor_deposits (
+        id SERIAL PRIMARY KEY,
+        vendor_name VARCHAR(255) NOT NULL,
+        vendor_type VARCHAR(50) NOT NULL DEFAULT 'supplier',
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        current_balance NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        total_credited NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        total_used NUMERIC(12, 2) NOT NULL DEFAULT 0,
+        notes TEXT,
+        last_transaction_at TIMESTAMP,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS vendor_deposit_transactions (
+        id SERIAL PRIMARY KEY,
+        vendor_deposit_id INTEGER NOT NULL REFERENCES vendor_deposits(id) ON DELETE CASCADE,
+        type VARCHAR(30) NOT NULL,
+        amount NUMERIC(12, 2) NOT NULL,
+        balance_before NUMERIC(12, 2) NOT NULL,
+        balance_after NUMERIC(12, 2) NOT NULL,
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        reference_number VARCHAR(100),
+        description TEXT,
+        processed_by VARCHAR(255),
+        created_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
     // 2. manual_invoices
     await client`
       CREATE TABLE IF NOT EXISTS manual_invoices (

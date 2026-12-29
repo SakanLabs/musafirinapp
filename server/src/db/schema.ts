@@ -1356,6 +1356,46 @@ export const documentSequences = pgTable('document_sequences', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+// Refund Management (supports both outbound refunds to customer/agent and inbound refunds from vendor/syarikah)
+export const refunds = pgTable('refunds', {
+  id: serial('id').primaryKey(),
+  number: varchar('number', { length: 50 }).notNull().unique(), // Format: RFD-YYYYMM-0001
+  direction: varchar('direction', { length: 30 }).default('to_customer').notNull(), // 'to_customer' | 'from_vendor'
+  serviceType: varchar('service_type', { length: 40 }).default('hotel').notNull(), // 'hotel' | 'transportation' | 'service_order' | 'muthowif' | 'custom_la' | 'manual_invoice' | 'other'
+  referenceId: integer('reference_id'),
+  referenceNumber: varchar('reference_number', { length: 100 }),
+  clientId: integer('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  agentName: varchar('agent_name', { length: 255 }),
+  guestName: varchar('guest_name', { length: 255 }).notNull(),
+  vendorName: varchar('vendor_name', { length: 255 }),
+  refundType: varchar('refund_type', { length: 20 }).default('full').notNull(), // 'full' | 'partial'
+  reason: text('reason').notNull(),
+  originalPaidAmount: decimal('original_paid_amount', { precision: 12, scale: 2 }).default('0').notNull(),
+  deductionAmount: decimal('deduction_amount', { precision: 12, scale: 2 }).default('0').notNull(),
+  refundAmount: decimal('refund_amount', { precision: 12, scale: 2 }).notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  exchangeRate: decimal('exchange_rate', { precision: 12, scale: 2 }),
+  idrAmount: decimal('idr_amount', { precision: 14, scale: 2 }),
+  method: varchar('method', { length: 30 }).default('bank_transfer').notNull(), // 'deposit' | 'bank_transfer' | 'cash' | 'vendor_credit'
+  bankName: varchar('bank_name', { length: 120 }),
+  bankAccountNumber: varchar('bank_account_number', { length: 100 }),
+  bankAccountName: varchar('bank_account_name', { length: 255 }),
+  transferReference: varchar('transfer_reference', { length: 120 }),
+  status: varchar('status', { length: 30 }).default('requested').notNull(), // 'requested' | 'approved' | 'completed' | 'rejected'
+  vendorRefundStatus: varchar('vendor_refund_status', { length: 30 }).default('not_applicable').notNull(), // 'not_applicable' | 'pending' | 'received'
+  vendorRefundAmount: decimal('vendor_refund_amount', { precision: 12, scale: 2 }),
+  requestedBy: varchar('requested_by', { length: 255 }),
+  processedBy: varchar('processed_by', { length: 255 }),
+  refundedAt: timestamp('refunded_at'),
+  notes: text('notes'),
+  meta: jsonb('meta'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export type Refund = typeof refunds.$inferSelect;
+export type NewRefund = typeof refunds.$inferInsert;
+
 // Agent Portal Relations
 export const agentCompanyProfilesRelations = relations(agentCompanyProfiles, ({ one }) => ({
   user: one(user, {
@@ -1451,3 +1491,39 @@ export const notificationLogsRelations = relations(notificationLogs, ({ one }) =
 
 export type NotificationLog = typeof notificationLogs.$inferSelect;
 export type NewNotificationLog = typeof notificationLogs.$inferInsert;
+
+// Vendor Deposits — Tracks our credit/deposit balance held at suppliers/hotels/syarikah (e.g. from vendor refunds)
+export const vendorDeposits = pgTable('vendor_deposits', {
+  id: serial('id').primaryKey(),
+  vendorName: varchar('vendor_name', { length: 255 }).notNull(),
+  vendorType: varchar('vendor_type', { length: 50 }).default('supplier').notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  currentBalance: decimal('current_balance', { precision: 12, scale: 2 }).default('0').notNull(),
+  totalCredited: decimal('total_credited', { precision: 12, scale: 2 }).default('0').notNull(),
+  totalUsed: decimal('total_used', { precision: 12, scale: 2 }).default('0').notNull(),
+  notes: text('notes'),
+  lastTransactionAt: timestamp('last_transaction_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const vendorDepositTransactions = pgTable('vendor_deposit_transactions', {
+  id: serial('id').primaryKey(),
+  vendorDepositId: integer('vendor_deposit_id')
+    .notNull()
+    .references(() => vendorDeposits.id, { onDelete: 'cascade' }),
+  type: varchar('type', { length: 30 }).notNull(), // 'refund_credit' | 'topup' | 'usage' | 'adjustment'
+  amount: decimal('amount', { precision: 12, scale: 2 }).notNull(),
+  balanceBefore: decimal('balance_before', { precision: 12, scale: 2 }).notNull(),
+  balanceAfter: decimal('balance_after', { precision: 12, scale: 2 }).notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  referenceNumber: varchar('reference_number', { length: 100 }),
+  description: text('description'),
+  processedBy: varchar('processed_by', { length: 255 }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export type VendorDeposit = typeof vendorDeposits.$inferSelect;
+export type NewVendorDeposit = typeof vendorDeposits.$inferInsert;
+export type VendorDepositTransaction = typeof vendorDepositTransactions.$inferSelect;
+export type NewVendorDepositTransaction = typeof vendorDepositTransactions.$inferInsert;

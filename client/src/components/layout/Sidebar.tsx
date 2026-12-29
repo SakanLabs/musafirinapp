@@ -23,7 +23,8 @@ import {
   Map,
   DollarSign,
   ArrowLeftRight,
-  SlidersHorizontal
+  SlidersHorizontal,
+  RotateCcw
 } from 'lucide-react'
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
@@ -189,6 +190,12 @@ const navigationSections = [
         name: 'Receipts',
         href: '/receipts',
         icon: Receipt,
+        roles: ['admin', 'owner', 'finance']
+      },
+      {
+        name: 'Refunds',
+        href: '/refunds',
+        icon: RotateCcw,
         roles: ['admin', 'owner', 'finance']
       },
       {
