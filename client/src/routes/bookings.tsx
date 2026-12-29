@@ -105,28 +105,31 @@ function BookingsPage() {
   // Filtered bookings
   const filteredBookings = useMemo(() => {
     return bookings.filter(booking => {
-      // 1. Text Search Query
+      // 1. Text Search Query (multi-word: e.g. "agen tamu" matches across agent and guest fields)
       if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim()
-        const idStr = booking.id.toString()
-        const idMatch = `#${idStr}`.includes(q) || idStr.includes(q)
-        const codeMatch = booking.code ? booking.code.toLowerCase().includes(q) : false
+        const tokens = searchQuery.toLowerCase().trim().split(/\s+/).filter(Boolean)
         const guestNameVal = booking.guestName || (booking.meta as any)?.guestName || ''
         const guestEmailVal = booking.guestEmail || (booking.meta as any)?.guestEmail || ''
         const guestPhoneVal = booking.guestPhone || (booking.meta as any)?.guestPhone || ''
-        const guestMatch = guestNameVal.toLowerCase().includes(q)
-        const guestEmailMatch = guestEmailVal.toLowerCase().includes(q)
-        const guestPhoneMatch = guestPhoneVal.toLowerCase().includes(q)
-        const clientMatch = booking.clientName ? booking.clientName.toLowerCase().includes(q) : false
-        const emailMatch = booking.clientEmail ? booking.clientEmail.toLowerCase().includes(q) : false
-        const phoneMatch = booking.clientPhone ? booking.clientPhone.toLowerCase().includes(q) : false
-        const hotelMatch = booking.hotelName ? booking.hotelName.toLowerCase().includes(q) : false
-        const cityMatch = booking.city ? booking.city.toLowerCase().includes(q) : false
-        const confirmMatch = booking.hotelConfirmationNo ? booking.hotelConfirmationNo.toLowerCase().includes(q) : false
-        const sourceMatch = booking.source ? booking.source.toLowerCase().includes(q) : false
-        const roomTypeMatch = booking.items?.some(item => item.roomType?.toLowerCase().includes(q)) || false
+        const roomTypes = (booking.items || []).map(item => item.roomType || '').join(' ')
+        const haystack = [
+          `#${booking.id}`,
+          booking.id.toString(),
+          booking.code || '',
+          guestNameVal,
+          guestEmailVal,
+          guestPhoneVal,
+          booking.clientName || '',
+          booking.clientEmail || '',
+          booking.clientPhone || '',
+          booking.hotelName || '',
+          booking.city || '',
+          booking.hotelConfirmationNo || '',
+          booking.source || '',
+          roomTypes,
+        ].join(' ').toLowerCase()
 
-        if (!idMatch && !codeMatch && !guestMatch && !guestEmailMatch && !guestPhoneMatch && !clientMatch && !emailMatch && !phoneMatch && !hotelMatch && !cityMatch && !confirmMatch && !sourceMatch && !roomTypeMatch) {
+        if (!tokens.every((token) => haystack.includes(token))) {
           return false
         }
       }
@@ -191,22 +194,35 @@ function BookingsPage() {
     },
     {
       key: 'clientName',
-      header: 'Guest / Client',
+      header: 'Agen',
+      sortable: true,
+      render: (booking) => {
+        const guest = (booking.guestName || (booking.meta as any)?.guestName || '').trim()
+        const client = (booking.clientName || '').trim()
+        const isAgentOrder = Boolean(client && guest && client.toLowerCase() !== guest.toLowerCase())
+
+        if (!isAgentOrder) {
+          return <span className="text-xs text-zinc-400">-</span>
+        }
+        return (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
+            {client}
+          </span>
+        )
+      }
+    },
+    {
+      key: 'guestName',
+      header: 'Tamu',
       sortable: true,
       render: (booking) => {
         const guest = booking.guestName || (booking.meta as any)?.guestName || booking.clientName || 'N/A Guest'
-        const phone = booking.guestPhone || (booking.meta as any)?.guestPhone || booking.clientPhone || 'No WhatsApp'
-        const isClientDifferent = booking.clientName && booking.clientName !== guest
+        const phone = booking.guestPhone || (booking.meta as any)?.guestPhone || booking.clientPhone || '-'
 
         return (
           <div>
             <div className="font-semibold text-[#111111] text-sm">{guest}</div>
             <div className="text-[10px] text-gray-400 mt-0.5">{phone}</div>
-            {isClientDifferent && (
-              <div className="text-[10px] text-blue-600 font-medium mt-0.5 truncate max-w-[140px]" title={`Pemesan: ${booking.clientName}`}>
-                Pemesan: {booking.clientName}
-              </div>
-            )}
           </div>
         )
       }
@@ -513,7 +529,7 @@ function BookingsPage() {
             <div className="flex-1 relative">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400 pointer-events-none" />
               <Input
-                placeholder="Cari ID, kode booking, nama tamu, no. telepon, hotel, kamar..."
+                placeholder="Cari kode booking, nama agen, nama tamu (bisa kombinasi 'agen tamu'), hotel..."
                 className="pl-9 h-10 border-[#e5e7eb] rounded-lg bg-white text-sm focus-visible:ring-0 focus-visible:border-[#111111] shadow-none"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

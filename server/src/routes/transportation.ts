@@ -34,6 +34,8 @@ transportationApp.get('/', requireAdmin, async (c) => {
       .select({
         id: transportationBookings.id,
         number: transportationBookings.number,
+        clientId: transportationBookings.clientId,
+        clientName: clients.name,
         customerName: transportationBookings.customerName,
         customerPhone: transportationBookings.customerPhone,
         customerEmail: transportationBookings.customerEmail,
@@ -46,6 +48,7 @@ transportationApp.get('/', requireAdmin, async (c) => {
         updatedAt: transportationBookings.updatedAt,
       })
       .from(transportationBookings)
+      .leftJoin(clients, eq(transportationBookings.clientId, clients.id))
       .orderBy(desc(transportationBookings.createdAt));
 
     // Get routes and invoices for each booking

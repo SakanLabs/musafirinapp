@@ -530,7 +530,7 @@ export function useUpdateTransportationOrderProgress() {
         success: boolean;
         data: TransportationBooking;
         message?: string;
-      }>(`${API_ENDPOINTS.TRANSPORTATION_BOOKING_BY_ID(id)}/order-progress`, {
+      }>(`${API_ENDPOINTS.TRANSPORTATION_BY_ID(id)}/order-progress`, {
         status,
         syarikahInvoiceNumber,
         notes,

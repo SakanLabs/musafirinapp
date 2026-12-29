@@ -27,14 +27,17 @@ function CustomLaRequestsPage() {
   const [statusFilter, setStatusFilter] = useState("all")
 
   const filteredRequests = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return requests.filter((req) => {
-      const matchesSearch =
-        !q ||
-        (req.number || "").toLowerCase().includes(q) ||
-        (req.customerName || "").toLowerCase().includes(q) ||
-        (req.travelName || "").toLowerCase().includes(q) ||
-        (req.customerPhone || "").toLowerCase().includes(q)
+      const haystack = [
+        req.number || "",
+        req.travelName || "",
+        req.customerName || "",
+        req.customerPhone || "",
+      ]
+        .join(" ")
+        .toLowerCase()
+      const matchesSearch = tokens.length === 0 || tokens.every((t) => haystack.includes(t))
       const matchesStatus = statusFilter === "all" || req.status?.toLowerCase() === statusFilter
       return matchesSearch && matchesStatus
     })
@@ -64,19 +67,32 @@ function CustomLaRequestsPage() {
       width: 'w-32'
     },
     {
-      key: 'customerName',
-      header: 'Nama Pemesan',
-      render: (req) => (
-        <div>
-          <div className="font-semibold text-zinc-900">{req.customerName}</div>
-          <div className="text-xs text-zinc-500">{req.travelName || '-'}</div>
-        </div>
-      ),
+      key: 'travelName',
+      header: 'Agen',
+      render: (req) => {
+        const agent = (req.travelName || '').trim()
+        const guest = (req.customerName || '').trim()
+        const isAgentOrder = Boolean(agent && agent !== '-' && agent.toLowerCase() !== guest.toLowerCase())
+        if (!isAgentOrder) {
+          return <span className="text-xs text-zinc-400">-</span>
+        }
+        return (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
+            {agent}
+          </span>
+        )
+      },
       sortable: true
     },
     {
-      key: 'customerPhone',
-      header: 'No. WA',
+      key: 'customerName',
+      header: 'Tamu',
+      render: (req) => (
+        <div>
+          <div className="font-semibold text-zinc-900">{req.customerName}</div>
+          <div className="text-xs text-zinc-500">{req.customerPhone || '-'}</div>
+        </div>
+      ),
       sortable: true
     },
     {
@@ -165,7 +181,7 @@ function CustomLaRequestsPage() {
         <ListToolbar
           searchValue={searchQuery}
           onSearchChange={setSearchQuery}
-          searchPlaceholder="Cari nomor request, nama pemesan, nama travel, atau no. WA..."
+          searchPlaceholder="Cari nomor request, nama agen, nama tamu (bisa kombinasi 'agen tamu'), atau no. WA..."
           filters={[
             {
               key: "status",

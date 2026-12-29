@@ -34,14 +34,18 @@ function ServiceOrdersPage() {
   const [progressFilter, setProgressFilter] = useState("all")
 
   const filteredOrders = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase()
+    const tokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean)
     return orders.filter((so) => {
-      const matchesSearch =
-        !q ||
-        so.number?.toLowerCase().includes(q) ||
-        so.clientName?.toLowerCase().includes(q) ||
-        so.groupLeaderName?.toLowerCase().includes(q) ||
-        formatServiceProductLabel(so.productType).toLowerCase().includes(q)
+      const haystack = [
+        so.number || "",
+        so.clientName || "",
+        so.groupLeaderName || "",
+        so.groupLeaderPhone || "",
+        formatServiceProductLabel(so.productType),
+      ]
+        .join(" ")
+        .toLowerCase()
+      const matchesSearch = tokens.length === 0 || tokens.every((t) => haystack.includes(t))
       const matchesProduct = productFilter === "all" || so.productType === productFilter
       const matchesStatus = statusFilter === "all" || so.status?.toLowerCase() === statusFilter
 
@@ -103,7 +107,37 @@ function ServiceOrdersPage() {
       width: 'w-36',
       render: (so) => <span className="font-semibold text-gray-800 font-mono text-xs">{so.number}</span>
     },
-    { key: 'clientName', header: 'Client', sortable: true },
+    {
+      key: 'clientName',
+      header: 'Agen',
+      sortable: true,
+      render: (so) => {
+        const agent = (so.clientName || '').trim()
+        const guest = (so.groupLeaderName || '').trim()
+        const isAgentOrder = Boolean(agent && guest && agent.toLowerCase() !== guest.toLowerCase())
+        if (!isAgentOrder) {
+          return <span className="text-xs text-zinc-400">-</span>
+        }
+        return (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
+            {agent}
+          </span>
+        )
+      }
+    },
+    {
+      key: 'groupLeaderName',
+      header: 'Tamu',
+      sortable: true,
+      render: (so) => (
+        <div>
+          <div className="font-semibold text-zinc-900">{so.groupLeaderName || so.clientName || '-'}</div>
+          {so.groupLeaderPhone && (
+            <div className="text-[11px] text-zinc-400 mt-0.5">{so.groupLeaderPhone}</div>
+          )}
+        </div>
+      )
+    },
     {
       key: 'productType',
       header: 'Product',
@@ -239,7 +273,7 @@ function ServiceOrdersPage() {
         <ListToolbar
           searchValue={searchQuery}
           onSearchChange={setSearchQuery}
-          searchPlaceholder="Cari nomor visa, nama client, group leader, atau layanan..."
+          searchPlaceholder="Cari nomor visa, nama agen, nama tamu (bisa kombinasi 'agen tamu'), atau layanan..."
           filters={[
             {
               key: "productType",

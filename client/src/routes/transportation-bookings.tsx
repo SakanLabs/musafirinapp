@@ -74,20 +74,23 @@ function TransportationBookingsPage() {
   const { data: transportationBookings = [], isLoading, error } = useTransportationBookings();
 
   const filteredBookings = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const tokens = searchTerm.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return transportationBookings.filter((booking) => {
       const routeText = (booking.routes || [])
         .map((r) => `${r.originLocation} ${r.destinationLocation} ${r.vehicleType} ${formatVehicleLabel(r.vehicleType)}`)
+        .join(" ");
+      const syarikahInv = booking.meta?.orderProgress?.syarikahInvoiceNumber || "";
+      const haystack = [
+        booking.number || "",
+        booking.clientName || "",
+        booking.customerName || "",
+        booking.customerPhone || "",
+        syarikahInv,
+        routeText,
+      ]
         .join(" ")
         .toLowerCase();
-      const syarikahInv = (booking.meta?.orderProgress?.syarikahInvoiceNumber || "").toLowerCase();
-      const matchesSearch =
-        !q ||
-        booking.number.toLowerCase().includes(q) ||
-        booking.customerName.toLowerCase().includes(q) ||
-        (booking.customerPhone || "").toLowerCase().includes(q) ||
-        syarikahInv.includes(q) ||
-        routeText.includes(q);
+      const matchesSearch = tokens.length === 0 || tokens.every((t) => haystack.includes(t));
 
       const matchesStatus = statusFilter === "all" || booking.status === statusFilter;
       const effectivePaymentStatus = booking.paymentStatus || "unpaid";
@@ -159,8 +162,26 @@ function TransportationBookingsPage() {
       ),
     },
     {
+      key: "clientName",
+      header: "Agen",
+      sortable: true,
+      render: (booking) => {
+        const agent = (booking.clientName || "").trim();
+        const guest = (booking.customerName || "").trim();
+        const isAgentOrder = Boolean(agent && guest && agent.toLowerCase() !== guest.toLowerCase());
+        if (!isAgentOrder) {
+          return <span className="text-xs text-zinc-400">-</span>;
+        }
+        return (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200/70">
+            {agent}
+          </span>
+        );
+      },
+    },
+    {
       key: "customerName",
-      header: "Customer",
+      header: "Tamu",
       sortable: true,
       render: (booking) => (
         <div>
@@ -360,7 +381,7 @@ function TransportationBookingsPage() {
         <ListToolbar
           searchValue={searchTerm}
           onSearchChange={setSearchTerm}
-          searchPlaceholder="Cari nomor booking, nama, telepon, rute, atau no. invoice syarikah..."
+          searchPlaceholder="Cari nomor booking, nama agen, nama tamu (bisa kombinasi 'agen tamu'), rute, atau inv syarikah..."
           filters={[
             {
               key: "orderProgress",
