@@ -9,6 +9,7 @@ import {
   getFileStreamFromMinio,
 } from '../utils/pdf';
 import { db } from '../db';
+import { nextDocumentNumber } from '../services/DocumentNumberService';
 import {
   muthowifBookings,
   muthowifInvoices,
@@ -65,8 +66,8 @@ const getTerminLabel = (terminNumber: number, isPaidFull: boolean) => {
   return `Termin #${terminNumber}`;
 };
 
-const generateDocNumber = (prefix: string) =>
-  `${prefix}-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+const generateDocNumber = (prefix: string, executor?: any) =>
+  nextDocumentNumber(prefix, { executor });
 
 async function loadBookingWithClient(id: number) {
   const rows = await db
@@ -264,7 +265,7 @@ muthowifBookingsApp.post('/', requireAdmin, async (c) => {
     const body = await c.req.json();
     const { clientId, guestName, dateTime, events, totalPax, meetingPoint, totalAmount, currency, notes } = body;
 
-    const bookingNumber = `MB-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+    const bookingNumber = await nextDocumentNumber('MB');
 
     const [newBooking] = await db.insert(muthowifBookings).values({
       number: bookingNumber,
@@ -429,7 +430,7 @@ muthowifBookingsApp.post('/:id/invoice', requireAdminOrFinance, async (c) => {
       invoice = updated!;
     } else {
       const [created] = await db.insert(muthowifInvoices).values({
-        number: generateDocNumber('MBI'),
+        number: await generateDocNumber('MBI'),
         muthowifBookingId: id,
         amount,
         currency: booking.currency,
@@ -484,7 +485,7 @@ muthowifBookingsApp.post('/:id/receipt', requireAdmin, async (c) => {
     const booking = await db.select().from(muthowifBookings).where(eq(muthowifBookings.id, id)).limit(1);
     if (!booking.length) return c.json({ error: 'Booking not found' }, 404);
 
-    const receiptNumber = `MBR-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+    const receiptNumber = await nextDocumentNumber('MBR');
 
     const client = await db.select().from(clients).where(eq(clients.id, booking[0]!.clientId)).limit(1);
 
@@ -573,7 +574,7 @@ muthowifBookingsApp.post('/:id/voucher', requireAdmin, async (c) => {
     const booking = await db.select().from(muthowifBookings).where(eq(muthowifBookings.id, id)).limit(1);
     if (!booking.length) return c.json({ error: 'Booking not found' }, 404);
 
-    const voucherNumber = `MBV-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+    const voucherNumber = await nextDocumentNumber('MBV');
 
     const client = await db.select().from(clients).where(eq(clients.id, booking[0]!.clientId)).limit(1);
 
@@ -765,7 +766,7 @@ muthowifBookingsApp.post('/:id/pay', requireAdminOrFinance, async (c) => {
     let invoice = await getActiveInvoice(id);
     if (!invoice) {
       const [created] = await db.insert(muthowifInvoices).values({
-        number: generateDocNumber('MBI'),
+        number: await generateDocNumber('MBI'),
         muthowifBookingId: id,
         amount: booking.totalAmount.toString(),
         paidAmount: '0.00',
@@ -841,7 +842,7 @@ muthowifBookingsApp.post('/:id/pay', requireAdminOrFinance, async (c) => {
         .where(eq(muthowifInvoicePayments.invoiceId, activeInvoice.id));
       const terminNumber = existingPayments.length + 1;
       const terminLabel = getTerminLabel(terminNumber, isPaidFull);
-      const receiptNumber = generateDocNumber('MBR');
+      const receiptNumber = await generateDocNumber('MBR', tx);
 
       const [paymentRecord] = await tx.insert(muthowifInvoicePayments).values({
         invoiceId: activeInvoice.id,

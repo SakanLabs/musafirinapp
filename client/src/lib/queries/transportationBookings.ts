@@ -1,6 +1,80 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient, API_ENDPOINTS } from '../api';
 
+export type TransportationOrderProgressStatus =
+  | 'belum_diorder'
+  | 'ordered_to_syarikah'
+  | 'paid_to_syarikah'
+  | 'completed';
+
+export interface TransportationOrderProgressHistoryItem {
+  status: TransportationOrderProgressStatus;
+  syarikahInvoiceNumber?: string;
+  notes?: string;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface TransportationOrderProgressMeta {
+  status: TransportationOrderProgressStatus;
+  syarikahInvoiceNumber?: string;
+  notes?: string;
+  updatedAt?: string;
+  history?: TransportationOrderProgressHistoryItem[];
+}
+
+export interface TransportationBookingMeta {
+  orderProgress?: TransportationOrderProgressMeta;
+}
+
+export const TRANSPORTATION_ORDER_PROGRESS_STEPS: Array<{
+  value: Exclude<TransportationOrderProgressStatus, 'belum_diorder'>;
+  step: number;
+  label: string;
+  shortLabel: string;
+  badgeClass: string;
+}> = [
+  {
+    value: 'ordered_to_syarikah',
+    step: 1,
+    label: 'Sudah di Order ke Syarikah',
+    shortLabel: 'Order Syarikah',
+    badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+  },
+  {
+    value: 'paid_to_syarikah',
+    step: 2,
+    label: 'Sudah di bayar ke Syarikah',
+    shortLabel: 'Dibayar Syarikah',
+    badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  },
+  {
+    value: 'completed',
+    step: 3,
+    label: 'Completed',
+    shortLabel: 'Completed',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
+];
+
+export function getTransportOrderProgressStatus(
+  meta?: TransportationBookingMeta | null
+): TransportationOrderProgressStatus {
+  return meta?.orderProgress?.status || 'belum_diorder';
+}
+
+export function getTransportOrderProgressMeta(status?: string | null) {
+  const found = TRANSPORTATION_ORDER_PROGRESS_STEPS.find((s) => s.value === status);
+  if (found) return found;
+  return {
+    value: 'belum_diorder' as const,
+    step: 0,
+    label: 'Belum di Order',
+    shortLabel: 'Belum Diorder',
+    badgeClass: 'bg-zinc-100 text-zinc-600 border-zinc-200',
+  };
+}
+
 export interface HhrPassengersMeta {
   adults: number;
   children: number;
@@ -46,6 +120,7 @@ export interface TransportationBooking {
   currency: string;
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   notes?: string;
+  meta?: TransportationBookingMeta | null;
   routeCount: number;
   createdAt: string;
   updatedAt: string;
@@ -432,6 +507,39 @@ export function useDeleteTransportationPayment() {
       qc.invalidateQueries({ queryKey: transportationBookingKeys.lists() });
       qc.invalidateQueries({ queryKey: ['invoices'] });
       qc.invalidateQueries({ queryKey: ['receipts'] });
+    },
+  });
+}
+
+// Update operational order progress to Syarikah
+export function useUpdateTransportationOrderProgress() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      status,
+      syarikahInvoiceNumber,
+      notes,
+    }: {
+      id: string | number;
+      status: TransportationOrderProgressStatus;
+      syarikahInvoiceNumber?: string;
+      notes?: string;
+    }) => {
+      const response = await apiClient.patch<{
+        success: boolean;
+        data: TransportationBooking;
+        message?: string;
+      }>(`${API_ENDPOINTS.TRANSPORTATION_BOOKING_BY_ID(id)}/order-progress`, {
+        status,
+        syarikahInvoiceNumber,
+        notes,
+      });
+      return response;
+    },
+    onSuccess: (_, variables) => {
+      qc.invalidateQueries({ queryKey: transportationBookingKeys.detail(variables.id) });
+      qc.invalidateQueries({ queryKey: transportationBookingKeys.lists() });
     },
   });
 }

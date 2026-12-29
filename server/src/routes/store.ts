@@ -378,10 +378,9 @@ app.post("/checkout", unifiedAuth, async (c) => {
     const discountAmount = 0;
     const finalAmount = totalAmount + shippingCost - discountAmount;
     
-    // Generate unique order number
-    const timestamp = Date.now().toString().slice(-6);
-    const random = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const orderNumber = `ORD-${new Date().getFullYear()}-${timestamp}-${random}`;
+    // Generate unique sequential order number: ORD-YYYYMM-0001
+    const { nextDocumentNumber } = await import("../services/DocumentNumberService");
+    const orderNumber = await nextDocumentNumber("ORD");
 
     // Insert order in transaction
     const orderResult = await db.transaction(async (tx) => {

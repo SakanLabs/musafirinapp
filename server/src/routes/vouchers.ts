@@ -4,6 +4,7 @@ import { db } from '../db';
 import { vouchers, bookings, clients, bookingItems, muthowifVouchers, muthowifBookings } from '../db/schema';
 import { requireAdmin } from '../middleware/auth';
 import { generateVoucherNumber, generateVoucherPDF, generateQRCode, uploadToMinio } from '../utils/pdf';
+import { nextDocumentNumber } from '../services/DocumentNumberService';
 import type { NewVoucher } from '../db/schema';
 import { notificationService } from '../services/NotificationService';
 
@@ -197,7 +198,7 @@ voucherRoutes.post('/:bookingId/generate', requireAdmin, async (c) => {
     }
 
     // Generate voucher number
-    const voucherNumber = generateVoucherNumber();
+    const voucherNumber = await nextDocumentNumber('VCH');
 
     // Generate QR code data (voucher verification URL)
     const qrData = `${process.env.BASE_URL || 'http://localhost:3000'}/api/vouchers/verify/${voucherNumber}`;
@@ -419,7 +420,7 @@ voucherRoutes.post('/hotel/:bookingId/generate', async (c) => {
     }
 
     // Generate voucher number
-    const voucherNumber = `VCH-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
+    const voucherNumber = await nextDocumentNumber('VCH');
 
     // Generate QR code
     const qrCode = await generateQRCode(voucherNumber);

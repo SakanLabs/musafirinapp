@@ -6,17 +6,14 @@ import { requireAuth, requireAgent, requireAdmin } from "../middleware/auth";
 import { generateAgentRequestInvoicePDF, uploadToMinio } from "../utils/pdf";
 import fs from "fs";
 import { notifyAdminNewBooking } from "../lib/notification";
+import { nextDocumentNumber } from "../services/DocumentNumberService";
 
 const app = new Hono<{ Variables: { user: any; session: any; userRole?: string; userType?: string } }>();
 
 // ============================================================
 // Helper: Generate request number
 // ============================================================
-const generateRequestNumber = () => {
-  const year = new Date().getFullYear();
-  const rand = Math.floor(1000 + Math.random() * 9000);
-  return `AR-${year}-${rand}`;
-};
+const generateRequestNumber = () => nextDocumentNumber('AR');
 
 // Helper: Add timeline entry
 async function addTimelineEntry(
@@ -203,7 +200,7 @@ app.post("/", requireAgent, async (c) => {
     const user = c.get("user") as any;
     const body = await c.req.json();
 
-    const requestNumber = generateRequestNumber();
+    const requestNumber = await generateRequestNumber();
 
     const [newRequest] = await db
       .insert(schema.agentRequests)
@@ -814,7 +811,7 @@ app.patch("/admin/:id/status", requireAdmin, async (c) => {
         .limit(1);
 
       if (!existingInvoice[0]) {
-        const invoiceNumber = `INV-AR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+        const invoiceNumber = await nextDocumentNumber('INV-AR');
         
         // Fetch agent company profile for invoice details
         const profile = await db

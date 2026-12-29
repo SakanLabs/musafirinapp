@@ -21,6 +21,7 @@ import type {
   NewTransportationVoucher
 } from '../db/schema';
 import { generateTransportationInvoicePDF, generateTransportationReceiptPDF, generateTransportationVoucherPDF, uploadToMinio } from '../utils/pdf';
+import { nextDocumentNumber } from '../services/DocumentNumberService';
 import { notificationService } from '../services/NotificationService';
 import { parseOperationalDateTime } from '../lib/date';
 
@@ -40,6 +41,7 @@ transportationApp.get('/', requireAdmin, async (c) => {
         currency: transportationBookings.currency,
         status: transportationBookings.status,
         notes: transportationBookings.notes,
+        meta: transportationBookings.meta,
         createdAt: transportationBookings.createdAt,
         updatedAt: transportationBookings.updatedAt,
       })
@@ -167,7 +169,7 @@ transportationApp.post('/', requireAdmin, async (c) => {
     const { routes: routesData, ...bookingData } = body;
 
     // Generate booking number
-    const bookingNumber = `TB-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const bookingNumber = await nextDocumentNumber('TB');
 
     const result = await db.transaction(async (tx) => {
       // Find or create client
@@ -328,6 +330,107 @@ transportationApp.put('/:id', requireAdmin, async (c) => {
   } catch (error) {
     console.error('Error updating transportation booking:', error);
     return c.json({ error: 'Failed to update transportation booking' }, 500);
+  }
+});
+
+const VALID_TRANSPORT_ORDER_PROGRESS = [
+  'belum_diorder',
+  'ordered_to_syarikah',
+  'paid_to_syarikah',
+  'completed',
+] as const;
+
+// PATCH /api/transportation/:id/order-progress - Update operational order progress to Syarikah
+transportationApp.patch('/:id/order-progress', requireAdmin, async (c) => {
+  try {
+    const id = parseInt(c.req.param('id'), 10);
+    if (!id || isNaN(id)) {
+      return c.json({ error: 'Invalid transportation booking ID' }, 400);
+    }
+
+    const body = await c.req.json().catch(() => ({}));
+    const { status, syarikahInvoiceNumber, notes } = body as {
+      status?: string;
+      syarikahInvoiceNumber?: string;
+      notes?: string;
+    };
+
+    if (!status || !(VALID_TRANSPORT_ORDER_PROGRESS as readonly string[]).includes(status)) {
+      return c.json({ error: 'Status order tidak valid' }, 400);
+    }
+
+    const [existing] = await db
+      .select()
+      .from(transportationBookings)
+      .where(eq(transportationBookings.id, id))
+      .limit(1);
+
+    if (!existing) {
+      return c.json({ error: 'Transportation booking not found' }, 404);
+    }
+
+    const currentMeta =
+      existing.meta && typeof existing.meta === 'object'
+        ? { ...(existing.meta as Record<string, any>) }
+        : {};
+    const prevProgress =
+      currentMeta.orderProgress && typeof currentMeta.orderProgress === 'object'
+        ? { ...currentMeta.orderProgress }
+        : {};
+
+    const cleanSyarikahInv =
+      syarikahInvoiceNumber !== undefined
+        ? syarikahInvoiceNumber.trim()
+        : (prevProgress.syarikahInvoiceNumber || '');
+
+    const cleanNotes = typeof notes === 'string' && notes.trim() ? notes.trim() : undefined;
+    const nowIso = new Date().toISOString();
+    const currentUser = (c as any).get?.('user');
+    const updatedBy = currentUser?.name || currentUser?.email || 'Admin';
+
+    const existingHistory = Array.isArray(prevProgress.history) ? prevProgress.history : [];
+    const nextHistory = [
+      {
+        status,
+        ...(cleanSyarikahInv ? { syarikahInvoiceNumber: cleanSyarikahInv } : {}),
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
+        updatedAt: nowIso,
+        updatedBy,
+      },
+      ...existingHistory,
+    ].slice(0, 50);
+
+    currentMeta.orderProgress = {
+      status,
+      ...(cleanSyarikahInv ? { syarikahInvoiceNumber: cleanSyarikahInv } : {}),
+      ...(cleanNotes ? { notes: cleanNotes } : {}),
+      updatedAt: nowIso,
+      history: nextHistory,
+    };
+
+    const nextBookingStatus =
+      status === 'completed' && existing.status !== 'cancelled'
+        ? 'completed'
+        : existing.status;
+
+    const [updated] = await db
+      .update(transportationBookings)
+      .set({
+        meta: currentMeta,
+        status: nextBookingStatus,
+        updatedAt: new Date(),
+      })
+      .where(eq(transportationBookings.id, id))
+      .returning();
+
+    return c.json({
+      success: true,
+      data: updated,
+      message: 'Status order transportasi berhasil diperbarui',
+    });
+  } catch (error) {
+    console.error('Error updating transportation order progress:', error);
+    return c.json({ error: 'Gagal memperbarui status order transportasi' }, 500);
   }
 });
 
@@ -578,7 +681,7 @@ transportationApp.post('/:id/invoice', requireAdminOrFinance, async (c) => {
     const customDueDate = body.dueDate ? new Date(body.dueDate) : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
     // Generate invoice number
-    const invoiceNumber = `TI-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const invoiceNumber = await nextDocumentNumber('TI');
 
     const newInvoice: NewTransportationInvoice = {
       transportationBookingId: id,
@@ -746,7 +849,7 @@ transportationApp.post('/:id/receipt', requireAdminOrFinance, async (c) => {
     }
 
     // Generate receipt number
-    const receiptNumber = `TR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const receiptNumber = await nextDocumentNumber('TR');
 
     // Total should be from invoice if exists, else order
     const totalDue = invoiceData ? Number(invoiceData.amount) : Number(bookingData.totalAmount || 0);
@@ -949,7 +1052,7 @@ transportationApp.post('/:id/voucher', requireAdmin, async (c) => {
     }
 
     // Generate voucher number
-    const voucherNumber = `TV-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const voucherNumber = await nextDocumentNumber('TV');
 
     const newVoucher: NewTransportationVoucher = {
       transportationBookingId: id,
@@ -1253,7 +1356,7 @@ transportationApp.post('/:id/pay', requireAdminOrFinance, async (c) => {
     let invoice = invoiceRows.length > 0 ? invoiceRows[0] : null;
 
     if (!invoice) {
-      const invoiceNumber = `TI-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+      const invoiceNumber = await nextDocumentNumber('TI');
       const issueDate = new Date();
       const dueDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
@@ -1371,7 +1474,7 @@ transportationApp.post('/:id/pay', requireAdminOrFinance, async (c) => {
       } else if (terminNumber === 1) {
         terminLabel = 'Termin #1 (Uang Muka / DP)';
       }
-      const receiptNumber = `TR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+      const receiptNumber = await nextDocumentNumber('TR');
 
       // 1. Record payment in transportationInvoicePayments
       const [paymentRecord] = await tx

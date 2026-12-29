@@ -7,6 +7,7 @@ import { requireAdmin, requireAdminOrFinance, requireFinance } from '../middlewa
 import { generateServiceOrderNumber, generateServiceOrderInvoicePDF, generateServiceOrderInvoiceNumber, uploadToMinio, generateServiceOrderReceiptPDF } from '../utils/pdf';
 import { notifyAdminNewBooking } from '../lib/notification';
 import { notificationService } from '../services/NotificationService';
+import { nextDocumentNumber } from '../services/DocumentNumberService';
 
 const serviceOrderRoutes = new Hono();
 
@@ -112,7 +113,7 @@ serviceOrderRoutes.post('/', requireAdmin, async (c) => {
 
     const totalPriceSAR = +(totalPriceUSD * exchangeRateToSAR).toFixed(2);
 
-    const number = generateServiceOrderNumber();
+    const number = await nextDocumentNumber('SO');
 
     const payload: NewServiceOrder = {
       number,
@@ -389,7 +390,7 @@ serviceOrderRoutes.post('/:id/generate-invoice', requireAdminOrFinance, async (c
     }
 
     // Generate invoice number
-    const invoiceNumber = generateServiceOrderInvoiceNumber();
+    const invoiceNumber = await nextDocumentNumber('SO-INV');
 
     // Calculate dates
     const issueDate = customInvoiceDate ? new Date(customInvoiceDate) : new Date();
@@ -639,7 +640,7 @@ serviceOrderRoutes.post('/:id/regenerate-invoice', requireAdminOrFinance, async 
       targetInvoice = updatedInvoice!;
     } else {
       // Generate new invoice if it didn't exist
-      const invoiceNumber = generateServiceOrderInvoiceNumber();
+      const invoiceNumber = await nextDocumentNumber('SO-INV');
       const issueDate = customInvoiceDate ? new Date(customInvoiceDate) : new Date();
       const dueDate = new Date(customDueDate);
 
@@ -1009,7 +1010,7 @@ serviceOrderRoutes.post('/:id/receipt', requireAdminOrFinance, async (c) => {
     }
 
     // Generate receipt number
-    const receiptNumber = `SOR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+    const receiptNumber = await nextDocumentNumber('SOR');
 
     // Total should be from invoice if exists, else order
     const totalDue = invoiceData ? Number(invoiceData.amount) : Number(orderReq.totalPriceUSD || orderReq.totalPriceSAR || 0);
@@ -1239,7 +1240,7 @@ serviceOrderRoutes.post('/:id/pay', requireAdminOrFinance, async (c) => {
 
     if (!invoice) {
       // Auto-create invoice so payment can be bound
-      const invoiceNumber = generateServiceOrderInvoiceNumber();
+      const invoiceNumber = await nextDocumentNumber('SO-INV');
       const issueDate = new Date();
       const dueDate = new Date();
       dueDate.setDate(dueDate.getDate() + 3);
@@ -1364,7 +1365,7 @@ serviceOrderRoutes.post('/:id/pay', requireAdminOrFinance, async (c) => {
       } else if (terminNumber === 1) {
         terminLabel = 'Termin #1 (Uang Muka / DP)';
       }
-      const receiptNumber = `SOR-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
+      const receiptNumber = await nextDocumentNumber('SOR');
 
       // 1. Record payment in serviceOrderInvoicePayments
       const [paymentRecord] = await tx

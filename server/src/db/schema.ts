@@ -404,6 +404,7 @@ export const transportationBookings = pgTable('transportation_bookings', {
   totalAmount: decimal('total_amount', { precision: 10, scale: 2 }).notNull(),
   currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
   notes: text('notes'),
+  meta: jsonb('meta'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -1345,6 +1346,13 @@ export const agentRequestInvoices = pgTable('agent_request_invoices', {
   status: invoiceStatusEnum('status').default('draft').notNull(),
   pdfUrl: text('pdf_url'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// Atomic per-prefix monthly document sequence counters (e.g. scope = 'INV-202612' -> 1, 2, 3...)
+export const documentSequences = pgTable('document_sequences', {
+  scope: varchar('scope', { length: 100 }).primaryKey(),
+  lastValue: integer('last_value').default(0).notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 

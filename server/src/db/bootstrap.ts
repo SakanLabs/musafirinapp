@@ -71,7 +71,18 @@ export async function ensureTablesExist() {
         IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'transportation_routes') THEN
           ALTER TABLE transportation_routes ADD COLUMN IF NOT EXISTS meta JSONB;
         END IF;
+        IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'transportation_bookings') THEN
+          ALTER TABLE transportation_bookings ADD COLUMN IF NOT EXISTS meta JSONB;
+        END IF;
       END $$;
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS document_sequences (
+        scope VARCHAR(100) PRIMARY KEY,
+        last_value INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
     `;
 
     // 2. manual_invoices

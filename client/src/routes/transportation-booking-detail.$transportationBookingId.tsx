@@ -13,6 +13,7 @@ import { PageLayout } from "@/components/layout/PageLayout";
 import { formatCurrency, formatDate } from "@/lib/utils";
 import { formatOperationalDate, OPERATIONAL_TIMEZONE } from "@/lib/date";
 import { formatHhrPassengersSummary } from "@/components/transportation/HhrPassengerPricingFields";
+import { TransportationOrderProgressCard } from "@/components/transportation/TransportationOrderProgressCard";
 import { authService } from "@/lib/auth";
 import { 
   useTransportationBooking, 
@@ -517,6 +518,12 @@ function TransportationBookingDetailPage() {
             </Button>
           </div>
         )}
+
+        {/* Status Order ke Syarikah */}
+        <TransportationOrderProgressCard
+          bookingId={transportationBooking.id}
+          meta={transportationBooking.meta}
+        />
 
         {/* Customer Information */}
         <div className="border border-[#e5e7eb] rounded-xl bg-white shadow-none p-6">

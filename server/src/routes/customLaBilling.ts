@@ -15,8 +15,10 @@ const app = new Hono();
 app.use("/*", requireAdmin);
 
 // Utility to generate Invoice Code
-const generateInvoiceCode = () => `LA-INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-const generateReceiptCode = () => `LA-KWT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+import { nextDocumentNumber } from "../services/DocumentNumberService";
+
+const generateInvoiceCode = () => nextDocumentNumber('LA-INV');
+const generateReceiptCode = () => nextDocumentNumber('LA-KWT');
 
 // Get Billing for a Custom LA
 app.get("/:id", async (c) => {
@@ -90,7 +92,7 @@ app.post("/:id/invoice", async (c) => {
     let invoice = existingInvoices[0];
     if (!invoice) {
       const inserted = await db.insert(customLaInvoices).values({
-        number: generateInvoiceCode(),
+        number: await generateInvoiceCode(),
         customLaRequestId: id,
         amount: String(request.totalAmountSAR),
         currency: "SAR",
@@ -265,7 +267,7 @@ app.post("/:id/payment", async (c) => {
         terminBadge = 'Termin #1 (Uang Muka / DP)';
       }
 
-      const receiptCode = generateReceiptCode();
+      const receiptCode = await generateReceiptCode();
       const receiptData = {
         receiptNo: receiptCode,
         receiptDate: new Date().toLocaleDateString('id-ID'),
@@ -368,7 +370,7 @@ app.post("/:id/receipt/:paymentId", async (c) => {
       terminBadge = 'Termin #1 (Uang Muka / DP)';
     }
 
-    const receiptCode = generateReceiptCode();
+    const receiptCode = await generateReceiptCode();
     
     const receiptData = {
       receiptNo: receiptCode,
