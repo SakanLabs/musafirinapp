@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { db } from "../db";
 import { hotels, hotelPricingPeriods, transportationRoutesMaster, transportationRoutePricingPeriods, user, serviceMaster } from "../db/schema";
 import { eq, and, sql, gte, lte, ilike } from "drizzle-orm";
-import { verify } from "hono/jwt";
+import { verifySupabaseJwt } from "../lib/supabaseJwt";
 import { getCurrentSarToIdrRate, type ExchangeRateData } from "../services/ExchangeRateService";
 
 // Helper to safely get exchange rate (never blocks response)
@@ -27,7 +27,7 @@ async function getUserTypeFromRequest(c: any): Promise<{ userType: string; email
 
   try {
     const token = authHeader.split(' ')[1];
-    const payload = await verify(token, secret) as any;
+    const payload = await verifySupabaseJwt<any>(token, secret);
     
     if (payload?.email) {
       const betterAuthUser = await db.query.user.findFirst({

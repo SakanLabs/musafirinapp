@@ -3,7 +3,7 @@ import { db } from '../db'
 import { user, storeUserAddresses } from '../db/schema'
 import { eq, and, desc } from 'drizzle-orm'
 import { requireAuth } from '../middleware/auth'
-import { verify } from 'hono/jwt'
+import { verifySupabaseJwt } from '../lib/supabaseJwt'
 import type { ApiResponse } from 'shared/dist'
 
 // Unified Authentication to support both Supabase JWT and Better-Auth Sessions
@@ -15,7 +15,7 @@ async function unifiedAuth(c: any, next: any) {
       const secret = process.env.SUPABASE_JWT_SECRET;
       if (token && secret) {
         try {
-          const payload = await verify(token, secret) as any;
+          const payload = await verifySupabaseJwt<any>(token, secret);
           if (payload && payload.aud === "authenticated" && payload.email) {
             const userId = payload.sub || payload.email;
             

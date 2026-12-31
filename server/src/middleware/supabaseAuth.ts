@@ -1,5 +1,5 @@
 import type { Context, Next } from 'hono';
-import { verify } from 'hono/jwt';
+import { verifySupabaseJwt } from '../lib/supabaseJwt';
 import { db } from '../db';
 import { clients, user } from '../db/schema';
 import { eq } from 'drizzle-orm';
@@ -42,7 +42,7 @@ export const supabaseAuth = async (c: Context<{ Variables: { supabaseUser: any }
 
   try {
     // Verify the JWT signature using the Supabase JWT secret
-    const payload = await verify(token, secret) as unknown as SupabaseJwtPayload;
+    const payload = await verifySupabaseJwt<SupabaseJwtPayload>(token, secret);
     
     if (payload.aud !== 'authenticated') {
       return c.json({ error: 'Token is not properly authenticated' }, 401);
