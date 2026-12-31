@@ -1527,3 +1527,267 @@ export type VendorDeposit = typeof vendorDeposits.$inferSelect;
 export type NewVendorDeposit = typeof vendorDeposits.$inferInsert;
 export type VendorDepositTransaction = typeof vendorDepositTransactions.$inferSelect;
 export type NewVendorDepositTransaction = typeof vendorDepositTransactions.$inferInsert;
+
+// ============================================================
+// PAKET TOUR — Master Tour Packages, Vehicles, Add-ons & Bookings
+// ============================================================
+
+export interface TourItineraryStep {
+  title: string;
+  description?: string;
+  duration?: string;
+}
+
+export interface TourBookingSelectedAddon {
+  id?: number;
+  name: string;
+  pricingMode: 'per_group' | 'per_pax' | string;
+  unitPrice: number;
+  quantity: number;
+  subtotal: number;
+}
+
+export interface CustomTourDetails {
+  startCity?: string;
+  destinations?: string;
+  duration?: string;
+  preferredVehicle?: string;
+  needsMuthowif?: boolean;
+  notes?: string;
+}
+
+export const tourPackages = pgTable('tour_packages', {
+  id: serial('id').primaryKey(),
+  slug: varchar('slug', { length: 120 }).notNull().unique(),
+  title: varchar('title', { length: 255 }).notNull(),
+  shortDescription: text('short_description'),
+  description: text('description'),
+  city: varchar('city', { length: 50 }).notNull(), // 'Makkah' | 'Madinah' | 'Al Ula' | 'Thaif' | 'Jeddah' | 'Lainnya'
+  category: varchar('category', { length: 50 }).default('city_tour').notNull(), // 'city_tour' | 'ziarah' | 'day_trip' | 'heritage'
+  duration: varchar('duration', { length: 100 }).notNull(),
+  pickupArea: varchar('pickup_area', { length: 255 }),
+  coverImageUrl: text('cover_image_url'),
+  galleryUrls: jsonb('gallery_urls').$type<string[]>().default([]).notNull(),
+  highlights: jsonb('highlights').$type<string[]>().default([]).notNull(),
+  itinerary: jsonb('itinerary').$type<TourItineraryStep[]>().default([]).notNull(),
+  included: jsonb('included').$type<string[]>().default([]).notNull(),
+  excluded: jsonb('excluded').$type<string[]>().default([]).notNull(),
+  notes: jsonb('notes').$type<string[]>().default([]).notNull(),
+  isFeatured: boolean('is_featured').default(false).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const tourPackageVehicles = pgTable('tour_package_vehicles', {
+  id: serial('id').primaryKey(),
+  tourPackageId: integer('tour_package_id').notNull().references(() => tourPackages.id, { onDelete: 'cascade' }),
+  vehicleType: varchar('vehicle_type', { length: 50 }).notNull(), // 'sedan' | 'suv' | 'staria' | 'gmc' | 'hiace' | 'coaster' | 'bus' | 'other'
+  vehicleName: varchar('vehicle_name', { length: 120 }).notNull(),
+  minPax: integer('min_pax').default(1).notNull(),
+  maxPax: integer('max_pax').notNull(),
+  pricingMode: varchar('pricing_mode', { length: 20 }).default('per_vehicle').notNull(), // 'per_vehicle' | 'per_pax'
+  costPrice: decimal('cost_price', { precision: 10, scale: 2 }).default('0').notNull(),
+  sellingPrice: decimal('selling_price', { precision: 10, scale: 2 }).default('0').notNull(),
+  agentPrice: decimal('agent_price', { precision: 10, scale: 2 }).default('0').notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const tourPackageAddons = pgTable('tour_package_addons', {
+  id: serial('id').primaryKey(),
+  tourPackageId: integer('tour_package_id').notNull().references(() => tourPackages.id, { onDelete: 'cascade' }),
+  name: varchar('name', { length: 150 }).notNull(),
+  description: text('description'),
+  pricingMode: varchar('pricing_mode', { length: 20 }).default('per_group').notNull(), // 'per_group' | 'per_pax'
+  costPrice: decimal('cost_price', { precision: 10, scale: 2 }).default('0').notNull(),
+  sellingPrice: decimal('selling_price', { precision: 10, scale: 2 }).default('0').notNull(),
+  agentPrice: decimal('agent_price', { precision: 10, scale: 2 }).default('0').notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const tourBookings = pgTable('tour_bookings', {
+  id: serial('id').primaryKey(),
+  number: varchar('number', { length: 50 }).notNull().unique(),
+  bookingType: varchar('booking_type', { length: 20 }).default('package').notNull(), // 'package' | 'custom'
+  tourPackageId: integer('tour_package_id').references(() => tourPackages.id, { onDelete: 'set null' }),
+  tourTitleSnapshot: varchar('tour_title_snapshot', { length: 255 }).notNull(),
+  clientId: integer('client_id').references(() => clients.id, { onDelete: 'set null' }),
+  customerName: varchar('customer_name', { length: 255 }).notNull(),
+  customerPhone: varchar('customer_phone', { length: 50 }),
+  customerEmail: varchar('customer_email', { length: 255 }),
+  userType: varchar('user_type', { length: 20 }).default('direct').notNull(), // 'direct' | 'agent'
+  tourDate: timestamp('tour_date').notNull(),
+  pickupTime: varchar('pickup_time', { length: 20 }),
+  pickupLocation: text('pickup_location'),
+  paxCount: integer('pax_count').default(1).notNull(),
+  vehicleOptionId: integer('vehicle_option_id').references(() => tourPackageVehicles.id, { onDelete: 'set null' }),
+  vehicleNameSnapshot: varchar('vehicle_name_snapshot', { length: 120 }),
+  selectedAddons: jsonb('selected_addons').$type<TourBookingSelectedAddon[]>().default([]).notNull(),
+  customDetails: jsonb('custom_details').$type<CustomTourDetails | null>(),
+  totalAmount: decimal('total_amount', { precision: 10, scale: 2 }).default('0').notNull(),
+  costAmount: decimal('cost_amount', { precision: 10, scale: 2 }).default('0').notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  status: varchar('status', { length: 30 }).default('pending').notNull(), // 'pending' | 'quoted' | 'confirmed' | 'completed' | 'cancelled'
+  paymentStatus: varchar('payment_status', { length: 30 }).default('unpaid').notNull(), // 'unpaid' | 'partial' | 'paid'
+  driverName: varchar('driver_name', { length: 150 }),
+  driverPhone: varchar('driver_phone', { length: 50 }),
+  vehiclePlateNumber: varchar('vehicle_plate_number', { length: 50 }),
+  muthowifName: varchar('muthowif_name', { length: 150 }),
+  notes: text('notes'),
+  meta: jsonb('meta'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const tourPackagesRelations = relations(tourPackages, ({ many }) => ({
+  vehicles: many(tourPackageVehicles),
+  addons: many(tourPackageAddons),
+  bookings: many(tourBookings),
+}));
+
+export const tourPackageVehiclesRelations = relations(tourPackageVehicles, ({ one }) => ({
+  tourPackage: one(tourPackages, {
+    fields: [tourPackageVehicles.tourPackageId],
+    references: [tourPackages.id],
+  }),
+}));
+
+export const tourPackageAddonsRelations = relations(tourPackageAddons, ({ one }) => ({
+  tourPackage: one(tourPackages, {
+    fields: [tourPackageAddons.tourPackageId],
+    references: [tourPackages.id],
+  }),
+}));
+
+export const tourBookingsRelations = relations(tourBookings, ({ one, many }) => ({
+  tourPackage: one(tourPackages, {
+    fields: [tourBookings.tourPackageId],
+    references: [tourPackages.id],
+  }),
+  vehicleOption: one(tourPackageVehicles, {
+    fields: [tourBookings.vehicleOptionId],
+    references: [tourPackageVehicles.id],
+  }),
+  client: one(clients, {
+    fields: [tourBookings.clientId],
+    references: [clients.id],
+  }),
+  invoices: many(tourInvoices),
+  receipts: many(tourReceipts),
+}));
+
+export interface TourLineItem {
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+}
+
+export const tourInvoices = pgTable('tour_invoices', {
+  id: serial('id').primaryKey(),
+  number: varchar('number', { length: 50 }).notNull().unique(), // Format: TRI-YYYYMM-XXXX
+  tourBookingId: integer('tour_booking_id').notNull().references(() => tourBookings.id, { onDelete: 'cascade' }),
+  amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+  paidAmount: decimal('paid_amount', { precision: 10, scale: 2 }).default('0').notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  issueDate: timestamp('issue_date').defaultNow().notNull(),
+  dueDate: timestamp('due_date').notNull(),
+  status: varchar('status', { length: 30 }).default('draft').notNull(), // 'draft' | 'sent' | 'partially_paid' | 'paid' | 'overdue' | 'cancelled'
+  items: jsonb('items').$type<TourLineItem[]>().default([]).notNull(),
+  notes: text('notes'),
+  pdfUrl: text('pdf_url'),
+  meta: jsonb('meta'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const tourInvoicePayments = pgTable('tour_invoice_payments', {
+  id: serial('id').primaryKey(),
+  invoiceId: integer('invoice_id').notNull().references(() => tourInvoices.id, { onDelete: 'cascade' }),
+  amount: decimal('amount', { precision: 10, scale: 2 }).notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  method: varchar('method', { length: 50 }).notNull(), // 'bank_transfer' | 'deposit' | 'cash'
+  referenceNumber: varchar('reference_number', { length: 100 }),
+  paidAt: timestamp('paid_at').defaultNow().notNull(),
+  status: varchar('status', { length: 30 }).default('completed').notNull(),
+  meta: jsonb('meta'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const tourReceipts = pgTable('tour_receipts', {
+  id: serial('id').primaryKey(),
+  number: varchar('number', { length: 50 }).notNull().unique(), // Format: TRR-YYYYMM-XXXX
+  tourBookingId: integer('tour_booking_id').notNull().references(() => tourBookings.id, { onDelete: 'cascade' }),
+  tourInvoiceId: integer('tour_invoice_id').references(() => tourInvoices.id, { onDelete: 'set null' }),
+  paymentId: integer('payment_id').references(() => tourInvoicePayments.id, { onDelete: 'set null' }),
+  totalAmount: decimal('total_amount', { precision: 10, scale: 2 }).notNull(),
+  paidAmount: decimal('paid_amount', { precision: 10, scale: 2 }).notNull(),
+  balanceDue: decimal('balance_due', { precision: 10, scale: 2 }).notNull(),
+  currency: varchar('currency', { length: 3 }).default('SAR').notNull(),
+  issueDate: timestamp('issue_date').defaultNow().notNull(),
+  payerName: varchar('payer_name', { length: 255 }).notNull(),
+  payerEmail: varchar('payer_email', { length: 255 }),
+  payerPhone: varchar('payer_phone', { length: 50 }),
+  payerAddress: text('payer_address'),
+  notes: text('notes'),
+  pdfUrl: text('pdf_url'),
+  meta: jsonb('meta'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const tourInvoicesRelations = relations(tourInvoices, ({ one, many }) => ({
+  booking: one(tourBookings, {
+    fields: [tourInvoices.tourBookingId],
+    references: [tourBookings.id],
+  }),
+  payments: many(tourInvoicePayments),
+  receipts: many(tourReceipts),
+}));
+
+export const tourInvoicePaymentsRelations = relations(tourInvoicePayments, ({ one }) => ({
+  invoice: one(tourInvoices, {
+    fields: [tourInvoicePayments.invoiceId],
+    references: [tourInvoices.id],
+  }),
+}));
+
+export const tourReceiptsRelations = relations(tourReceipts, ({ one }) => ({
+  booking: one(tourBookings, {
+    fields: [tourReceipts.tourBookingId],
+    references: [tourBookings.id],
+  }),
+  invoice: one(tourInvoices, {
+    fields: [tourReceipts.tourInvoiceId],
+    references: [tourInvoices.id],
+  }),
+  payment: one(tourInvoicePayments, {
+    fields: [tourReceipts.paymentId],
+    references: [tourInvoicePayments.id],
+  }),
+}));
+
+export type TourPackage = typeof tourPackages.$inferSelect;
+export type NewTourPackage = typeof tourPackages.$inferInsert;
+export type TourPackageVehicle = typeof tourPackageVehicles.$inferSelect;
+export type NewTourPackageVehicle = typeof tourPackageVehicles.$inferInsert;
+export type TourPackageAddon = typeof tourPackageAddons.$inferSelect;
+export type NewTourPackageAddon = typeof tourPackageAddons.$inferInsert;
+export type TourBooking = typeof tourBookings.$inferSelect;
+export type NewTourBooking = typeof tourBookings.$inferInsert;
+export type TourInvoice = typeof tourInvoices.$inferSelect;
+export type NewTourInvoice = typeof tourInvoices.$inferInsert;
+export type TourInvoicePayment = typeof tourInvoicePayments.$inferSelect;
+export type NewTourInvoicePayment = typeof tourInvoicePayments.$inferInsert;
+export type TourReceipt = typeof tourReceipts.$inferSelect;
+export type NewTourReceipt = typeof tourReceipts.$inferInsert;

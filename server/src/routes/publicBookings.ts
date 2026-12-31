@@ -1,8 +1,14 @@
 import { Hono } from "hono";
 import { db } from "../db";
-import { bookings, invoices, vouchers, transportationBookings, transportationInvoices, transportationVouchers, transportationRoutes, serviceOrders, serviceOrderInvoices, serviceOrderReceipts, clients, bookingItems, bookingItemPricingPeriods, receipts, customLaRequests, customLaInvoices, customLaReceipts } from "../db/schema";
-import { eq, desc, inArray } from "drizzle-orm";
+import { bookings, invoices, vouchers, transportationBookings, transportationInvoices, transportationVouchers, transportationRoutes, serviceOrders, serviceOrderInvoices, serviceOrderReceipts, clients, bookingItems, bookingItemPricingPeriods, receipts, customLaRequests, customLaInvoices, customLaReceipts, tourBookings, tourPackages, tourInvoices, tourInvoicePayments, tourReceipts } from "../db/schema";
+import { eq, desc, asc, inArray, and } from "drizzle-orm";
 import { supabaseAuth } from "../middleware/supabaseAuth";
+import {
+  generateTourInvoicePDF,
+  generateTourReceiptPDF,
+  fileExistsInMinio,
+  getFileStreamFromMinio,
+} from "../utils/pdf";
 
 const app = new Hono();
 
@@ -416,6 +422,259 @@ app.get("/custom-la/list", async (c) => {
   } catch (error) {
     console.error("Fetch custom LA requests failed:", error);
     return c.json({ success: false, error: "Internal Server Error" }, 500);
+  }
+});
+
+// GET /api/public/bookings/tours/list
+app.get("/tours/list", async (c) => {
+  try {
+    const user = (c as any).get("supabaseUser");
+    const clientId = user.clientId;
+
+    if (!clientId) {
+      return c.json({ success: true, data: [] });
+    }
+
+    const rows = await db.query.tourBookings.findMany({
+      where: eq(tourBookings.clientId, clientId),
+      with: {
+        tourPackage: true,
+      },
+      orderBy: [desc(tourBookings.createdAt)],
+    });
+
+    const ids = rows.map((r) => r.id);
+    const [allInvoices, allReceipts] =
+      ids.length > 0
+        ? await Promise.all([
+            db.select().from(tourInvoices).where(inArray(tourInvoices.tourBookingId, ids)).orderBy(desc(tourInvoices.createdAt)),
+            db.select().from(tourReceipts).where(inArray(tourReceipts.tourBookingId, ids)),
+          ])
+        : [[], []];
+
+    const formatted = rows.map((row) => {
+      const { costAmount: _hiddenCost, ...publicRow } = row;
+      const latestInvoice = allInvoices.find((inv) => inv.tourBookingId === row.id && inv.status !== "cancelled") || null;
+      const rowReceipts = allReceipts.filter((r) => r.tourBookingId === row.id);
+      return {
+        ...publicRow,
+        packageSlug: row.tourPackage?.slug || null,
+        packageCity: row.tourPackage?.city || row.customDetails?.startCity || null,
+        packageCoverImageUrl: row.tourPackage?.coverImageUrl || null,
+        invoiceNumber: latestInvoice?.number || null,
+        invoiceStatus: latestInvoice?.status || null,
+        paidAmount: latestInvoice?.paidAmount || "0.00",
+        receiptsCount: rowReceipts.length,
+      };
+    });
+
+    return c.json({ success: true, data: formatted });
+  } catch (error) {
+    console.error("Fetch tour bookings failed:", error);
+    return c.json({ success: false, error: "Internal Server Error" }, 500);
+  }
+});
+
+// GET /api/public/bookings/tours/:id
+app.get("/tours/:id", async (c) => {
+  try {
+    const user = (c as any).get("supabaseUser");
+    const clientId = user.clientId;
+    const idParam = c.req.param("id");
+
+    if (!clientId) {
+      return c.json({ success: false, error: "Booking tour tidak ditemukan." }, 404);
+    }
+
+    const numericId = /^\d+$/.test(idParam) ? parseInt(idParam, 10) : null;
+    const booking = await db.query.tourBookings.findFirst({
+      where: numericId !== null
+        ? and(eq(tourBookings.id, numericId), eq(tourBookings.clientId, clientId))
+        : and(eq(tourBookings.number, idParam), eq(tourBookings.clientId, clientId)),
+      with: {
+        tourPackage: true,
+      },
+    });
+
+    if (!booking) {
+      return c.json({ success: false, error: "Booking tour tidak ditemukan." }, 404);
+    }
+
+    const [invoicesList, receiptsList] = await Promise.all([
+      db
+        .select()
+        .from(tourInvoices)
+        .where(eq(tourInvoices.tourBookingId, booking.id))
+        .orderBy(desc(tourInvoices.createdAt), desc(tourInvoices.id)),
+      db
+        .select()
+        .from(tourReceipts)
+        .where(eq(tourReceipts.tourBookingId, booking.id))
+        .orderBy(desc(tourReceipts.createdAt), desc(tourReceipts.id)),
+    ]);
+
+    const activeInvoice = invoicesList.find((inv) => inv.status !== "cancelled") || null;
+
+    let payments: any[] = [];
+    if (activeInvoice) {
+      const rawPayments = await db
+        .select()
+        .from(tourInvoicePayments)
+        .where(eq(tourInvoicePayments.invoiceId, activeInvoice.id))
+        .orderBy(asc(tourInvoicePayments.paidAt), asc(tourInvoicePayments.id));
+
+      payments = rawPayments.map((p, idx) => {
+        const meta = (p.meta as any) || {};
+        const matchedReceipt = receiptsList.find((r) => r.paymentId === p.id);
+        return {
+          id: p.id,
+          amount: p.amount,
+          currency: p.currency,
+          method: p.method,
+          referenceNumber: p.referenceNumber,
+          paidAt: p.paidAt,
+          termin: meta.termin || idx + 1,
+          terminLabel: meta.terminLabel || `Termin #${idx + 1}`,
+          receiptNumber: matchedReceipt?.number || null,
+        };
+      });
+      payments.reverse();
+    }
+
+    const totalAmount = activeInvoice ? parseFloat(activeInvoice.amount) : parseFloat(booking.totalAmount || "0");
+    const paidAmount = activeInvoice ? parseFloat(activeInvoice.paidAmount || "0") : 0;
+    const remainingBalance = Math.max(0, Number((totalAmount - paidAmount).toFixed(2)));
+    const paymentStatus = paidAmount >= totalAmount && totalAmount > 0 ? "paid" : paidAmount > 0 ? "partial" : "unpaid";
+
+    const { costAmount: _hiddenCost, ...publicBooking } = booking;
+
+    return c.json({
+      success: true,
+      data: {
+        ...publicBooking,
+        invoice: activeInvoice,
+        payments,
+        receipts: receiptsList,
+        billingSummary: {
+          totalAmount,
+          paidAmount,
+          remainingBalance,
+          paymentStatus,
+          currency: activeInvoice?.currency || booking.currency || "SAR",
+        },
+      },
+    });
+  } catch (error) {
+    console.error("Fetch tour booking detail failed:", error);
+    return c.json({ success: false, error: "Internal Server Error" }, 500);
+  }
+});
+
+// GET /api/public/bookings/tours/:id/documents/:kind/:number - Customer authenticated PDF download
+app.get("/tours/:id/documents/:kind/:number", async (c) => {
+  try {
+    const user = (c as any).get("supabaseUser");
+    const clientId = user.clientId;
+    const bookingId = parseInt(c.req.param("id"), 10);
+    const kind = c.req.param("kind");
+    const number = c.req.param("number").trim();
+
+    if (!clientId || isNaN(bookingId) || !["invoice", "receipt"].includes(kind)) {
+      return c.json({ success: false, error: "Dokumen tidak ditemukan." }, 404);
+    }
+
+    const booking = await db.query.tourBookings.findFirst({
+      where: and(eq(tourBookings.id, bookingId), eq(tourBookings.clientId, clientId)),
+      with: { client: true },
+    });
+    if (!booking) {
+      return c.json({ success: false, error: "Booking tidak ditemukan." }, 404);
+    }
+
+    const formatId = (d: Date | string | null | undefined) =>
+      d ? new Date(d).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" }) : "-";
+
+    let objectKey = "";
+    let regenerate: (() => Promise<unknown>) | null = null;
+
+    if (kind === "invoice") {
+      const invoice = await db.query.tourInvoices.findFirst({
+        where: and(eq(tourInvoices.number, number), eq(tourInvoices.tourBookingId, booking.id)),
+      });
+      if (!invoice) return c.json({ success: false, error: "Invoice tidak ditemukan." }, 404);
+      const rawPayments = await db
+        .select()
+        .from(tourInvoicePayments)
+        .where(eq(tourInvoicePayments.invoiceId, invoice.id))
+        .orderBy(asc(tourInvoicePayments.paidAt), asc(tourInvoicePayments.id));
+      objectKey = `invoices/${invoice.number}.pdf`;
+      regenerate = () =>
+        generateTourInvoicePDF({
+          invoiceNo: invoice.number,
+          issueDate: formatId(invoice.issueDate),
+          dueDate: formatId(invoice.dueDate),
+          statusLabel: invoice.status,
+          booking,
+          items: Array.isArray(invoice.items) ? invoice.items : [],
+          totalAmount: Number(invoice.amount),
+          paidAmount: Number(invoice.paidAmount),
+          currency: invoice.currency,
+          notes: invoice.notes,
+          payments: rawPayments.map((p, idx) => {
+            const meta = (p.meta as any) || {};
+            return {
+              terminLabel: meta.terminLabel || `Termin #${idx + 1}`,
+              date: formatId(p.paidAt),
+              method: p.method === "deposit" ? "Saldo Deposit" : p.method === "cash" ? "Tunai" : "Transfer Bank",
+              reference: p.referenceNumber || "",
+              amount: parseFloat(p.amount) || 0,
+            };
+          }),
+        });
+    } else {
+      const receipt = await db.query.tourReceipts.findFirst({
+        where: and(eq(tourReceipts.number, number), eq(tourReceipts.tourBookingId, booking.id)),
+        with: { invoice: true },
+      });
+      if (!receipt) return c.json({ success: false, error: "Kwitansi tidak ditemukan." }, 404);
+      const meta = (receipt.meta as any) || {};
+      objectKey = `receipts/${receipt.number}.pdf`;
+      regenerate = () =>
+        generateTourReceiptPDF({
+          receiptNo: receipt.number,
+          receiptDate: formatId(receipt.issueDate),
+          booking,
+          invoice: receipt.invoice,
+          client: booking.client,
+          totalAmount: Number(receipt.totalAmount),
+          paidAmount: Number(receipt.paidAmount),
+          balanceDue: Number(receipt.balanceDue),
+          terminNumber: meta.termin || 1,
+          terminLabel: meta.terminLabel || "Pembayaran",
+          paymentMethod: meta.method === "deposit" ? "Saldo Deposit" : meta.method === "cash" ? "Tunai" : "Transfer Bank",
+          referenceNumber: meta.referenceNumber || "-",
+          description: meta.description || null,
+          notes: receipt.notes,
+        });
+    }
+
+    if (!(await fileExistsInMinio(objectKey)) && regenerate) {
+      await regenerate();
+    }
+    const stream = await getFileStreamFromMinio(objectKey);
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    }
+    const pdfBuffer = Buffer.concat(chunks);
+
+    c.header("Content-Type", "application/pdf");
+    c.header("Content-Disposition", `inline; filename="${number}.pdf"`);
+    c.header("Content-Length", pdfBuffer.length.toString());
+    return c.body(pdfBuffer as any);
+  } catch (error) {
+    console.error("Failed to download tour document:", error);
+    return c.json({ success: false, error: "Gagal mengunduh dokumen PDF." }, 500);
   }
 });
 

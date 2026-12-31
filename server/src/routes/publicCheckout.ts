@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { db } from "../db";
-import { clients, bookings, invoices, bookingItems, transportationBookings, transportationRoutes, transportationInvoices, user, customLaRequests, serviceOrders, hotels, serviceMaster } from "../db/schema";
-import { eq, inArray } from "drizzle-orm";
+import { clients, bookings, invoices, bookingItems, transportationBookings, transportationRoutes, transportationInvoices, user, customLaRequests, serviceOrders, hotels, serviceMaster, tourPackages, tourPackageVehicles, tourPackageAddons, tourBookings, type TourBookingSelectedAddon } from "../db/schema";
+import { eq, inArray, and } from "drizzle-orm";
 import { supabaseAuth } from "../middleware/supabaseAuth";
 import { notifyAdminNewBooking } from "../lib/notification";
 import { nextDocumentNumber } from "../services/DocumentNumberService";
@@ -46,6 +46,10 @@ app.post("/", async (c) => {
       return handleTransportationCheckout(c, supabaseUser, body);
     } else if (type === 'custom_la') {
       return handleCustomLaCheckout(c, supabaseUser, body);
+    } else if (type === 'tour') {
+      return handleTourCheckout(c, supabaseUser, body);
+    } else if (type === 'custom_tour') {
+      return handleCustomTourCheckout(c, supabaseUser, body);
     }
 
     return c.json({ success: false, error: "Invalid checkout type." }, 400);
@@ -465,6 +469,271 @@ async function handleCustomLaCheckout(c: any, supabaseUser: any, body: any) {
     requestId: newRequest!.id,
     requestNumber: newRequest!.number,
     message: "Custom LA Request submitted successfully!"
+  });
+}
+
+async function handleTourCheckout(c: any, supabaseUser: any, body: any) {
+  const tourPackageId = parseInt(String(body.tourPackageId), 10);
+  const vehicleOptionId = parseInt(String(body.vehicleOptionId), 10);
+  const paxCount = Math.max(1, parseInt(String(body.paxCount || 1), 10) || 1);
+
+  if (isNaN(tourPackageId) || isNaN(vehicleOptionId) || !body.tourDate) {
+    return c.json(
+      { success: false, error: "Paket tour, kendaraan, dan tanggal tour wajib dipilih." },
+      400
+    );
+  }
+
+  const tourDate = new Date(body.tourDate);
+  if (isNaN(tourDate.getTime())) {
+    return c.json({ success: false, error: "Format tanggal tour tidak valid." }, 400);
+  }
+
+  const pkg = await db.query.tourPackages.findFirst({
+    where: and(eq(tourPackages.id, tourPackageId), eq(tourPackages.isActive, true)),
+  });
+  if (!pkg) {
+    return c.json({ success: false, error: "Paket tour tidak ditemukan atau tidak aktif." }, 404);
+  }
+
+  const vehicle = await db.query.tourPackageVehicles.findFirst({
+    where: and(
+      eq(tourPackageVehicles.id, vehicleOptionId),
+      eq(tourPackageVehicles.tourPackageId, tourPackageId),
+      eq(tourPackageVehicles.isActive, true)
+    ),
+  });
+  if (!vehicle) {
+    return c.json({ success: false, error: "Opsi kendaraan tidak valid untuk paket ini." }, 400);
+  }
+
+  const customerName =
+    (typeof body.customerName === "string" && body.customerName.trim()) ||
+    supabaseUser.email.split("@")[0] ||
+    "Jamaah";
+  const customerPhone = typeof body.customerPhone === "string" ? body.customerPhone.trim() || null : null;
+  const clientId = await getOrCreateClient(supabaseUser.email, customerName, customerPhone || undefined);
+
+  const betterAuthUser = await db.query.user.findFirst({
+    where: eq(user.email, supabaseUser.email),
+  });
+  const userType = betterAuthUser?.userType || "direct";
+
+  const useAgentVehiclePrice = userType === "agent" && Number(vehicle.agentPrice) > 0;
+  const vehicleUnitPrice = Number(useAgentVehiclePrice ? vehicle.agentPrice : vehicle.sellingPrice) || 0;
+  const vehicleUnitCost = Number(vehicle.costPrice) || 0;
+  const vehicleMultiplier = vehicle.pricingMode === "per_pax" ? paxCount : 1;
+
+  let totalAmount = vehicleUnitPrice * vehicleMultiplier;
+  let costAmount = vehicleUnitCost * vehicleMultiplier;
+
+  const selectedAddonsSnapshot: TourBookingSelectedAddon[] = [];
+  const rawAddonIds: number[] = Array.isArray(body.selectedAddonIds)
+    ? body.selectedAddonIds
+        .map((id: unknown) => parseInt(String(id), 10))
+        .filter((id: number) => !isNaN(id))
+    : [];
+
+  if (rawAddonIds.length > 0) {
+    const dbAddons = await db.query.tourPackageAddons.findMany({
+      where: and(
+        eq(tourPackageAddons.tourPackageId, tourPackageId),
+        eq(tourPackageAddons.isActive, true),
+        inArray(tourPackageAddons.id, rawAddonIds)
+      ),
+    });
+
+    for (const addon of dbAddons) {
+      const useAgentAddonPrice = userType === "agent" && Number(addon.agentPrice) > 0;
+      const unitPrice = Number(useAgentAddonPrice ? addon.agentPrice : addon.sellingPrice) || 0;
+      const unitCost = Number(addon.costPrice) || 0;
+      const qty = addon.pricingMode === "per_pax" ? paxCount : 1;
+      const subtotal = unitPrice * qty;
+      totalAmount += subtotal;
+      costAmount += unitCost * qty;
+
+      selectedAddonsSnapshot.push({
+        id: addon.id,
+        name: addon.name,
+        pricingMode: addon.pricingMode,
+        unitPrice,
+        quantity: qty,
+        subtotal,
+      });
+    }
+  }
+
+  const bookingNumber = await generateBookingCode("TOUR-WEB");
+  const [created] = await db
+    .insert(tourBookings)
+    .values({
+      number: bookingNumber,
+      bookingType: "package",
+      tourPackageId: pkg.id,
+      tourTitleSnapshot: pkg.title,
+      clientId,
+      customerName,
+      customerPhone,
+      customerEmail: supabaseUser.email,
+      userType,
+      tourDate,
+      pickupTime: typeof body.pickupTime === "string" ? body.pickupTime.trim() || null : null,
+      pickupLocation: typeof body.pickupLocation === "string" ? body.pickupLocation.trim() || null : null,
+      paxCount,
+      vehicleOptionId: vehicle.id,
+      vehicleNameSnapshot: vehicle.vehicleName,
+      selectedAddons: selectedAddonsSnapshot,
+      customDetails: null,
+      totalAmount: totalAmount.toFixed(2),
+      costAmount: costAmount.toFixed(2),
+      currency: vehicle.currency || "SAR",
+      status: "pending",
+      paymentStatus: "unpaid",
+      notes: typeof body.notes === "string" ? body.notes.trim() || null : null,
+      meta: {
+        source: "B2C_WEB",
+        userType,
+        packageSlug: pkg.slug,
+        city: pkg.city,
+        vehiclePricingMode: vehicle.pricingMode,
+        vehicleUnitPrice,
+      },
+    })
+    .returning({ id: tourBookings.id, number: tourBookings.number });
+
+  notifyAdminNewBooking({
+    type: "public_tour_checkout",
+    bookingCode: created!.number,
+    customerName,
+    customerPhone,
+    customerEmail: supabaseUser.email,
+    title: `Booking Paket Tour - ${pkg.title}`,
+    details: {
+      "Paket": pkg.title,
+      "Kota": pkg.city,
+      "Tanggal Tour": tourDate.toLocaleDateString("id-ID"),
+      "Jam Jemput": body.pickupTime || "-",
+      "Lokasi Jemput": body.pickupLocation || "-",
+      "Kendaraan": vehicle.vehicleName,
+      "Jumlah Peserta": `${paxCount} Pax`,
+      "Add-on": selectedAddonsSnapshot.length > 0 ? selectedAddonsSnapshot.map((a) => a.name).join(", ") : "-",
+    },
+    totalAmount: totalAmount > 0 ? totalAmount.toFixed(2) : "Tanya Admin (0.00)",
+    currency: vehicle.currency || "SAR",
+    source: "Web Public Paket Tour",
+    dashboardPath: `/tour-booking-detail/${created!.id}`,
+  }).catch((err) => console.error("Notification error in handleTourCheckout:", err));
+
+  return c.json({
+    success: true,
+    bookingId: created!.id,
+    bookingNumber: created!.number,
+    totalAmount: totalAmount.toFixed(2),
+    currency: vehicle.currency || "SAR",
+    message: "Pemesanan paket tour berhasil dikirim!",
+  });
+}
+
+async function handleCustomTourCheckout(c: any, supabaseUser: any, body: any) {
+  const destinations = typeof body.destinations === "string" ? body.destinations.trim() : "";
+  const startCity = typeof body.startCity === "string" ? body.startCity.trim() : "";
+  const paxCount = Math.max(1, parseInt(String(body.paxCount || 1), 10) || 1);
+
+  if (!destinations || !body.tourDate) {
+    return c.json(
+      { success: false, error: "Destinasi tujuan dan tanggal tour wajib diisi." },
+      400
+    );
+  }
+
+  const tourDate = new Date(body.tourDate);
+  if (isNaN(tourDate.getTime())) {
+    return c.json({ success: false, error: "Format tanggal tour tidak valid." }, 400);
+  }
+
+  const customerName =
+    (typeof body.customerName === "string" && body.customerName.trim()) ||
+    supabaseUser.email.split("@")[0] ||
+    "Jamaah";
+  const customerPhone = typeof body.customerPhone === "string" ? body.customerPhone.trim() || null : null;
+  const clientId = await getOrCreateClient(supabaseUser.email, customerName, customerPhone || undefined);
+
+  const betterAuthUser = await db.query.user.findFirst({
+    where: eq(user.email, supabaseUser.email),
+  });
+  const userType = betterAuthUser?.userType || "direct";
+
+  const bookingNumber = await generateBookingCode("CTOUR-WEB");
+  const titleSnapshot = startCity ? `Custom Tour (${startCity})` : "Custom Tour";
+  const customDetails = {
+    startCity: startCity || undefined,
+    destinations,
+    duration: typeof body.duration === "string" ? body.duration.trim() || undefined : undefined,
+    preferredVehicle: typeof body.preferredVehicle === "string" ? body.preferredVehicle.trim() || undefined : undefined,
+    needsMuthowif: Boolean(body.needsMuthowif),
+    notes: typeof body.notes === "string" ? body.notes.trim() || undefined : undefined,
+  };
+
+  const [created] = await db
+    .insert(tourBookings)
+    .values({
+      number: bookingNumber,
+      bookingType: "custom",
+      tourPackageId: null,
+      tourTitleSnapshot: titleSnapshot,
+      clientId,
+      customerName,
+      customerPhone,
+      customerEmail: supabaseUser.email,
+      userType,
+      tourDate,
+      pickupTime: typeof body.pickupTime === "string" ? body.pickupTime.trim() || null : null,
+      pickupLocation: typeof body.pickupLocation === "string" ? body.pickupLocation.trim() || null : null,
+      paxCount,
+      vehicleOptionId: null,
+      vehicleNameSnapshot: customDetails.preferredVehicle || null,
+      selectedAddons: [],
+      customDetails,
+      totalAmount: "0.00",
+      costAmount: "0.00",
+      currency: "SAR",
+      status: "pending",
+      paymentStatus: "unpaid",
+      notes: customDetails.notes || null,
+      meta: {
+        source: "B2C_WEB_CUSTOM_TOUR",
+        userType,
+      },
+    })
+    .returning({ id: tourBookings.id, number: tourBookings.number });
+
+  notifyAdminNewBooking({
+    type: "public_custom_tour_checkout",
+    bookingCode: created!.number,
+    customerName,
+    customerPhone,
+    customerEmail: supabaseUser.email,
+    title: `Permintaan Custom Tour - ${created!.number}`,
+    details: {
+      "Kota Keberangkatan": startCity || "-",
+      "Destinasi": destinations,
+      "Tanggal Tour": tourDate.toLocaleDateString("id-ID"),
+      "Durasi": customDetails.duration || "-",
+      "Peserta": `${paxCount} Pax`,
+      "Preferensi Armada": customDetails.preferredVehicle || "-",
+      "Butuh Muthawwif": customDetails.needsMuthowif ? "Ya" : "Tidak",
+    },
+    totalAmount: "Menunggu Penawaran Admin",
+    currency: "SAR",
+    source: "Web Public Custom Tour",
+    dashboardPath: `/tour-booking-detail/${created!.id}`,
+  }).catch((err) => console.error("Notification error in handleCustomTourCheckout:", err));
+
+  return c.json({
+    success: true,
+    bookingId: created!.id,
+    bookingNumber: created!.number,
+    message: "Permintaan Custom Tour berhasil dikirim! Admin kami akan segera menghubungi Anda dengan penawaran.",
   });
 }
 

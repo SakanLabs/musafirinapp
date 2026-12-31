@@ -24,7 +24,8 @@ import {
   DollarSign,
   ArrowLeftRight,
   SlidersHorizontal,
-  RotateCcw
+  RotateCcw,
+  Compass
 } from 'lucide-react'
 import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
@@ -77,6 +78,8 @@ function isNavItemActive(pathname: string, href: string): boolean {
     '/receipts': ['/receipt-detail', '/create-receipt'],
     '/master-hotels': ['/master-hotel-detail', '/master-hotel-edit', '/create-master-hotel', '/create-hotel-pricing', '/edit-hotel-pricing'],
     '/master-transport': ['/master-transport-detail', '/master-transport-edit', '/create-master-transport', '/create-transport-pricing', '/edit-transport-pricing'],
+    '/master-tours': ['/create-master-tour', '/master-tour-edit'],
+    '/tour-bookings': ['/tour-booking-detail'],
   }
 
   const matchedAliases = aliases[href]
@@ -148,6 +151,12 @@ const navigationSections = [
         name: 'Transportation',
         href: '/transportation-bookings',
         icon: Car,
+        roles: ['admin', 'owner']
+      },
+      {
+        name: 'Tour Bookings',
+        href: '/tour-bookings',
+        icon: Compass,
         roles: ['admin', 'owner']
       },
       {
@@ -231,6 +240,12 @@ const navigationSections = [
         name: 'Master Transport',
         href: '/master-transport',
         icon: Map,
+        roles: ['admin', 'owner']
+      },
+      {
+        name: 'Master Paket Tour',
+        href: '/master-tours',
+        icon: Compass,
         roles: ['admin', 'owner']
       },
       {

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { db } from "../db";
-import { hotels, hotelPricingPeriods, transportationRoutesMaster, transportationRoutePricingPeriods, user, serviceMaster } from "../db/schema";
-import { eq, and, sql, gte, lte, ilike } from "drizzle-orm";
+import { hotels, hotelPricingPeriods, transportationRoutesMaster, transportationRoutePricingPeriods, user, serviceMaster, tourPackages, tourPackageVehicles, tourPackageAddons } from "../db/schema";
+import { eq, and, sql, gte, lte, ilike, asc, desc } from "drizzle-orm";
 import { verifySupabaseJwt } from "../lib/supabaseJwt";
 import { getCurrentSarToIdrRate, type ExchangeRateData } from "../services/ExchangeRateService";
 
@@ -308,6 +308,150 @@ app.get("/services", async (c) => {
   } catch (error) {
     console.error("Failed to fetch public services:", error);
     return c.json({ success: false, error: "Failed to fetch services" }, 500);
+  }
+});
+
+function formatPublicTourItem(item: any, userType: string) {
+  const isAgent = userType === 'agent' && Number(item.agentPrice) > 0;
+  const price = isAgent ? item.agentPrice : item.sellingPrice;
+  const { costPrice: _hiddenCost, ...rest } = item;
+  return {
+    ...rest,
+    price,
+    priceType: isAgent ? 'agent' : 'direct',
+  };
+}
+
+function formatPublicTourPackage(pkg: any, userType: string) {
+  const activeVehicles = (pkg.vehicles || [])
+    .filter((v: any) => v.isActive)
+    .map((v: any) => formatPublicTourItem(v, userType));
+  const activeAddons = (pkg.addons || [])
+    .filter((a: any) => a.isActive)
+    .map((a: any) => formatPublicTourItem(a, userType));
+
+  const pricedVehicles = activeVehicles.filter((v: any) => Number(v.price) > 0);
+  let minPrice: number | null = null;
+  let minPricingMode: string | null = null;
+  if (pricedVehicles.length > 0) {
+    const cheapest = pricedVehicles.reduce((best: any, curr: any) =>
+      Number(curr.price) < Number(best.price) ? curr : best
+    );
+    minPrice = Number(cheapest.price);
+    minPricingMode = cheapest.pricingMode;
+  }
+
+  const maxPax =
+    activeVehicles.length > 0
+      ? Math.max(...activeVehicles.map((v: any) => Number(v.maxPax) || 0))
+      : null;
+
+  return {
+    ...pkg,
+    vehicles: activeVehicles,
+    addons: activeAddons,
+    minPrice,
+    minPricingMode,
+    maxPax,
+    currency: activeVehicles[0]?.currency || 'SAR',
+  };
+}
+
+// GET /api/public/products/tours
+app.get("/tours", async (c) => {
+  try {
+    const { city, category, q, featured } = c.req.query();
+    const { userType, email } = await getUserTypeFromRequest(c);
+
+    const packages = await db.query.tourPackages.findMany({
+      where: eq(tourPackages.isActive, true),
+      with: {
+        vehicles: {
+          orderBy: [asc(tourPackageVehicles.sortOrder), asc(tourPackageVehicles.id)],
+        },
+        addons: {
+          orderBy: [asc(tourPackageAddons.sortOrder), asc(tourPackageAddons.id)],
+        },
+      },
+      orderBy: [asc(tourPackages.sortOrder), desc(tourPackages.createdAt)],
+    });
+
+    const qLower = (q || "").trim().toLowerCase();
+    const filtered = packages.filter((pkg) => {
+      if (city && city !== "all" && pkg.city.toLowerCase() !== city.toLowerCase()) {
+        return false;
+      }
+      if (category && category !== "all" && pkg.category.toLowerCase() !== category.toLowerCase()) {
+        return false;
+      }
+      if (featured === "true" && !pkg.isFeatured) {
+        return false;
+      }
+      if (qLower) {
+        const hay = [
+          pkg.title,
+          pkg.shortDescription || "",
+          pkg.city,
+          ...(pkg.highlights || []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(qLower)) return false;
+      }
+      return true;
+    });
+
+    const formatted = filtered.map((pkg) => formatPublicTourPackage(pkg, userType));
+    const exchangeRate = await getExchangeRateOrNull();
+
+    return c.json({
+      success: true,
+      data: formatted,
+      exchangeRate,
+      userType,
+      userEmail: email,
+    });
+  } catch (error) {
+    console.error("Failed to fetch public tours:", error);
+    return c.json({ success: false, error: "Failed to fetch tours" }, 500);
+  }
+});
+
+// GET /api/public/products/tours/:slug
+app.get("/tours/:slug", async (c) => {
+  try {
+    const slug = c.req.param("slug");
+    const { userType, email } = await getUserTypeFromRequest(c);
+
+    const pkg = await db.query.tourPackages.findFirst({
+      where: and(eq(tourPackages.slug, slug), eq(tourPackages.isActive, true)),
+      with: {
+        vehicles: {
+          orderBy: [asc(tourPackageVehicles.sortOrder), asc(tourPackageVehicles.id)],
+        },
+        addons: {
+          orderBy: [asc(tourPackageAddons.sortOrder), asc(tourPackageAddons.id)],
+        },
+      },
+    });
+
+    if (!pkg) {
+      return c.json({ success: false, error: "Paket tour tidak ditemukan." }, 404);
+    }
+
+    const formatted = formatPublicTourPackage(pkg, userType);
+    const exchangeRate = await getExchangeRateOrNull();
+
+    return c.json({
+      success: true,
+      data: formatted,
+      exchangeRate,
+      userType,
+      userEmail: email,
+    });
+  } catch (error) {
+    console.error("Failed to fetch public tour detail:", error);
+    return c.json({ success: false, error: "Failed to fetch tour detail" }, 500);
   }
 });
 

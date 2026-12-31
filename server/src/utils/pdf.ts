@@ -2257,4 +2257,288 @@ export async function generateManualInvoiceReceiptPDF(
   }
 }
 
+function formatMoneyAmount(val: unknown): string {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '0.00';
+  return num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function formatIdrText(idrValue: number): string {
+  return `Rp ${Math.round(idrValue).toLocaleString('id-ID')}`;
+}
+
+export async function generateTourInvoicePDF(invoiceData: {
+  invoiceNo: string;
+  issueDate: string;
+  dueDate: string;
+  statusLabel?: string;
+  booking: any;
+  items: Array<{ description: string; quantity: number; unitPrice: number; subtotal: number }>;
+  totalAmount: number;
+  paidAmount: number;
+  currency: string;
+  notes?: string | null;
+  payments?: Array<{
+    terminLabel: string;
+    date: string;
+    method: string;
+    reference?: string;
+    amount: number;
+  }>;
+}): Promise<string> {
+  const browser = await launchBrowser();
+  const page = await browser.newPage();
+  try {
+    const templatePath = getTemplatePath('tour-invoice.html');
+    const templateSource = fs.readFileSync(templatePath, 'utf-8');
+    const template = Handlebars.compile(templateSource);
+
+    const logoBase64 = TemplateHelpers.getLogoBase64();
+    const saudiRiyalSVGBase64 = TemplateHelpers.getSaudiRiyalSVGBase64();
+    const currency = (invoiceData.currency || 'SAR').toUpperCase();
+    const isSar = currency === 'SAR';
+
+    let exchangeRate = 0;
+    let exchangeRateValue = '';
+    if (isSar) {
+      try {
+        const { getCurrentSarToIdrRate } = await import('../services/ExchangeRateService');
+        const rateData = await getCurrentSarToIdrRate();
+        if (rateData && Number(rateData.rate) > 0) {
+          exchangeRate = Number(rateData.rate);
+          exchangeRateValue = exchangeRate.toLocaleString('id-ID', {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 2,
+          });
+        }
+      } catch {
+        // Exchange rate unavailable; omit IDR row cleanly
+      }
+    }
+
+    const subtotal = invoiceData.items.reduce((acc, i) => acc + Number(i.subtotal || 0), 0);
+    const effectiveSubtotal = subtotal > 0 ? subtotal : invoiceData.totalAmount;
+    const discount = Math.max(0, Number((effectiveSubtotal - invoiceData.totalAmount).toFixed(2)));
+    const paidAmount = Number(invoiceData.paidAmount || 0);
+    const balanceDue = Math.max(0, Number((invoiceData.totalAmount - paidAmount).toFixed(2)));
+    const isPaidFull = paidAmount >= invoiceData.totalAmount && invoiceData.totalAmount > 0;
+    const isPartial = paidAmount > 0 && !isPaidFull;
+    const hasExchangeRate = isSar && exchangeRate > 0;
+
+    let termsTitle = 'Ketentuan Pemesanan';
+    let termsHtml = `
+      <ul style="margin:0;padding-left:16px;">
+        <li>Jadwal dan armada tour terkonfirmasi setelah pembayaran uang muka (DP) atau pelunasan diterima.</li>
+        <li>Perubahan jadwal mohon dikonfirmasikan paling lambat 24 jam sebelum waktu penjemputan.</li>
+        <li>Biaya tiket objek wisata berbayar, konsumsi pribadi, dan penambahan durasi di luar paket menjadi tanggungan peserta kecuali tercantum dalam rincian.</li>
+      </ul>
+    `;
+    try {
+      const { InvoiceTermsService } = await import('../services/InvoiceTermsService');
+      const termsConfig = await InvoiceTermsService.getByType('manual');
+      if (termsConfig?.termsHtml) {
+        termsTitle = termsConfig.title || termsTitle;
+        termsHtml = termsConfig.termsHtml;
+      }
+    } catch {
+      // Use tour default terms above
+    }
+
+    const formattedItems = (invoiceData.items || []).map((item, idx) => ({
+      no: idx + 1,
+      description: item.description,
+      quantity: item.quantity,
+      unitPriceFormatted: formatMoneyAmount(item.unitPrice),
+      subtotalFormatted: formatMoneyAmount(item.subtotal),
+    }));
+
+    const paymentSchedule = (invoiceData.payments || []).map((p) => ({
+      terminLabel: p.terminLabel,
+      date: p.date,
+      method: p.method,
+      reference: p.reference || '',
+      amountFormatted: formatMoneyAmount(p.amount),
+    }));
+
+    const data = {
+      brandName: 'Musafirin',
+      brandTagline: 'We are musafirin of Baitullah',
+      logoBase64,
+      saudiRiyalSVGBase64,
+      invoiceNo: invoiceData.invoiceNo,
+      invoiceDate: invoiceData.issueDate,
+      dueDate: invoiceData.dueDate,
+      bookingNumber: invoiceData.booking.number,
+      tourTitle: invoiceData.booking.tourTitleSnapshot,
+      tourDate: new Date(invoiceData.booking.tourDate).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      }),
+      pickupTime: invoiceData.booking.pickupTime || '',
+      pickupLocation: invoiceData.booking.pickupLocation || '',
+      paxCount: invoiceData.booking.paxCount,
+      vehicleName: invoiceData.booking.vehicleNameSnapshot || 'Sesuai Konfirmasi',
+      isPaidFull,
+      isPartial,
+      client: {
+        name: invoiceData.booking.customerName,
+        email: invoiceData.booking.customerEmail || '',
+        phone: invoiceData.booking.customerPhone || '',
+      },
+      currency,
+      isSar,
+      items: formattedItems,
+      subtotal: formatMoneyAmount(effectiveSubtotal),
+      hasDiscount: discount > 0,
+      discount: formatMoneyAmount(discount),
+      grandTotal: formatMoneyAmount(invoiceData.totalAmount),
+      paidAmount: formatMoneyAmount(paidAmount),
+      balanceDue: formatMoneyAmount(balanceDue),
+      hasExchangeRate,
+      grandTotalIdr: hasExchangeRate ? formatIdrText(invoiceData.totalAmount * exchangeRate) : '',
+      balanceDueIdr: hasExchangeRate ? formatIdrText(balanceDue * exchangeRate) : '',
+      exchangeRateValue,
+      hasPaymentTerms: paymentSchedule.length > 0,
+      paymentSchedule,
+      notes: invoiceData.notes || '',
+      bank: {
+        bankName: 'Bank Syariah Indonesia',
+        bankCountry: 'Indonesia',
+        accountName: 'PT Thalhah Insan Rabbani',
+        accountNumberOrIBAN: '7254459741',
+      },
+      billingContact: {
+        email: 'finance@musafirin.co',
+        phone: '+62 852-1830-0910',
+      },
+      termsTitle,
+      termsHtml,
+    };
+
+    const html = template(data);
+    await page.setContent(html, { waitUntil: 'networkidle0' });
+    const pdf = await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '20px', right: '20px', bottom: '20px', left: '20px' },
+    });
+
+    return await uploadToMinio(`invoices/${invoiceData.invoiceNo}.pdf`, Buffer.from(pdf), 'application/pdf');
+  } finally {
+    await page.close();
+  }
+}
+
+export async function generateTourReceiptPDF(receiptData: {
+  receiptNo: string;
+  receiptDate: string;
+  booking: any;
+  invoice: any;
+  client: any;
+  totalAmount: number;
+  paidAmount: number;
+  balanceDue: number;
+  terminNumber: number;
+  terminLabel: string;
+  paymentMethod: string;
+  referenceNumber?: string | null;
+  description?: string | null;
+  notes?: string | null;
+}): Promise<string> {
+  const browser = await launchBrowser();
+  const page = await browser.newPage();
+  try {
+    const templatePath = getTemplatePath('kwitansi.html');
+    const templateSource = fs.readFileSync(templatePath, 'utf-8');
+    const template = Handlebars.compile(templateSource);
+
+    const logoBase64 = TemplateHelpers.getLogoBase64();
+    const saudiRiyalSVGBase64 = TemplateHelpers.getSaudiRiyalSVGBase64();
+
+    let signatureBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    try {
+      const signaturePath = getClientPublicPath('ttd.png');
+      if (fs.existsSync(signaturePath)) {
+        signatureBase64 = fs.readFileSync(signaturePath).toString('base64');
+      }
+    } catch {
+      // fallback transparent pixel
+    }
+
+    const totalInvoiceNum = Number(receiptData.totalAmount) || 0;
+    const currentPaymentNum = Number(receiptData.paidAmount) || 0;
+    const balanceDueNum = Math.max(0, Number(receiptData.balanceDue) || 0);
+    let cumulativePaidNum = totalInvoiceNum - balanceDueNum;
+    if (!Number.isFinite(cumulativePaidNum) || cumulativePaidNum < currentPaymentNum) {
+      cumulativePaidNum = currentPaymentNum;
+    }
+
+    const isPaidFull = balanceDueNum <= 0;
+    const tourDateStr = new Date(receiptData.booking.tourDate).toLocaleDateString('id-ID');
+
+    const templateData = {
+      receiptNo: receiptData.receiptNo,
+      receiptDate: receiptData.receiptDate,
+      payer: {
+        name: receiptData.client?.name || receiptData.booking.customerName || '',
+        email: receiptData.client?.email || receiptData.booking.customerEmail || '-',
+        phone: receiptData.client?.phone || receiptData.booking.customerPhone || '-',
+        address: receiptData.client?.address || '-',
+      },
+      invoice: {
+        invoiceNo: receiptData.invoice?.number || '-',
+        invoiceDate: receiptData.invoice?.issueDate
+          ? new Date(receiptData.invoice.issueDate).toLocaleDateString('id-ID')
+          : '-',
+      },
+      hotelName: receiptData.booking.tourTitleSnapshot || 'Paket Tour',
+      hotelAddress: `Jadwal: ${tourDateStr} | ${receiptData.booking.paxCount} Pax${receiptData.booking.vehicleNameSnapshot ? ` | ${receiptData.booking.vehicleNameSnapshot}` : ''}`,
+      terminBadge: receiptData.terminLabel,
+      isPaidFull,
+      payments: [
+        {
+          label: `Pembayaran ${receiptData.booking.tourTitleSnapshot}`,
+          terminBadge: receiptData.terminLabel,
+          date: receiptData.receiptDate,
+          description: receiptData.description || `Ref Booking: ${receiptData.booking.number}`,
+          details: receiptData.booking.pickupLocation ? `Penjemputan: ${receiptData.booking.pickupLocation}` : '',
+          method: receiptData.paymentMethod,
+          transactionId: receiptData.referenceNumber || '-',
+          amount: currentPaymentNum.toFixed(2),
+        },
+      ],
+      totals: {
+        invoiceAmount: totalInvoiceNum.toFixed(2),
+        currentPaymentAmount: currentPaymentNum.toFixed(2),
+        paidAmount: cumulativePaidNum.toFixed(2),
+        balanceDue: balanceDueNum.toFixed(2),
+      },
+      bank: {
+        bankName: 'Bank Syariah Indonesia',
+        bankCountry: 'Indonesia',
+        accountName: 'PT Thalhah Insan Rabbani',
+        accountNumberOrIBAN: '7254459741',
+      },
+      notes: receiptData.notes || '',
+      brandName: 'Musafirin',
+      logoBase64,
+      saudiRiyalSVGBase64,
+      signatureBase64,
+    };
+
+    const html = template(templateData);
+    await page.setContent(html, { waitUntil: 'networkidle0' });
+    const pdf = await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '20px', right: '20px', bottom: '20px', left: '20px' },
+    });
+
+    return await uploadToMinio(`receipts/${receiptData.receiptNo}.pdf`, Buffer.from(pdf), 'application/pdf');
+  } finally {
+    await page.close();
+  }
+}
+
 
