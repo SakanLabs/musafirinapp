@@ -11,6 +11,8 @@ export type BookingEventType =
   | 'public_hotel_checkout'
   | 'public_transportation_checkout'
   | 'public_custom_la_checkout'
+  | 'public_tour_checkout'
+  | 'public_custom_tour_checkout'
   | 'agent_request'
   | 'muthowif_booking'
   | 'service_order';
@@ -34,6 +36,8 @@ const TYPE_LABELS: Record<BookingEventType, string> = {
   public_hotel_checkout: '🛒 Checkout Hotel (Web Store)',
   public_transportation_checkout: '🚐 Checkout Transportasi (Web Store)',
   public_custom_la_checkout: '📦 Checkout Custom LA (Web Store)',
+  public_tour_checkout: '🗺️ Checkout Paket Tour (Web Store)',
+  public_custom_tour_checkout: '🧭 Permintaan Custom Tour (Web Store)',
   agent_request: '🤝 Permintaan Hotel / Layanan Agen',
   muthowif_booking: '🕋 Booking Muthowif',
   service_order: '📑 Service Order Baru',

@@ -12,4 +12,5 @@ export * from './customLa';
 export * from './transportationBookings';
 export * from './bookingServiceItems';
 export * from './receipts';
+export * from './tours';
 

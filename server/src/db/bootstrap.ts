@@ -632,6 +632,185 @@ export async function ensureTablesExist() {
       ON notification_logs(booking_id, type, channel, reference_id);
     `;
 
+    // 13. Paket Tour tables
+    await client`
+      CREATE TABLE IF NOT EXISTS tour_packages (
+        id SERIAL PRIMARY KEY,
+        slug VARCHAR(120) NOT NULL UNIQUE,
+        title VARCHAR(255) NOT NULL,
+        short_description TEXT,
+        description TEXT,
+        city VARCHAR(50) NOT NULL,
+        category VARCHAR(50) NOT NULL DEFAULT 'city_tour',
+        duration VARCHAR(100) NOT NULL,
+        pickup_area VARCHAR(255),
+        cover_image_url TEXT,
+        gallery_urls JSONB NOT NULL DEFAULT '[]'::jsonb,
+        highlights JSONB NOT NULL DEFAULT '[]'::jsonb,
+        itinerary JSONB NOT NULL DEFAULT '[]'::jsonb,
+        included JSONB NOT NULL DEFAULT '[]'::jsonb,
+        excluded JSONB NOT NULL DEFAULT '[]'::jsonb,
+        notes JSONB NOT NULL DEFAULT '[]'::jsonb,
+        is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS tour_package_vehicles (
+        id SERIAL PRIMARY KEY,
+        tour_package_id INTEGER NOT NULL REFERENCES tour_packages(id) ON DELETE CASCADE,
+        vehicle_type VARCHAR(50) NOT NULL,
+        vehicle_name VARCHAR(120) NOT NULL,
+        min_pax INTEGER NOT NULL DEFAULT 1,
+        max_pax INTEGER NOT NULL,
+        pricing_mode VARCHAR(20) NOT NULL DEFAULT 'per_vehicle',
+        cost_price NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        selling_price NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        agent_price NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS tour_package_addons (
+        id SERIAL PRIMARY KEY,
+        tour_package_id INTEGER NOT NULL REFERENCES tour_packages(id) ON DELETE CASCADE,
+        name VARCHAR(150) NOT NULL,
+        description TEXT,
+        pricing_mode VARCHAR(20) NOT NULL DEFAULT 'per_group',
+        cost_price NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        selling_price NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        agent_price NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS tour_bookings (
+        id SERIAL PRIMARY KEY,
+        number VARCHAR(50) NOT NULL UNIQUE,
+        booking_type VARCHAR(20) NOT NULL DEFAULT 'package',
+        tour_package_id INTEGER REFERENCES tour_packages(id) ON DELETE SET NULL,
+        tour_title_snapshot VARCHAR(255) NOT NULL,
+        client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+        customer_name VARCHAR(255) NOT NULL,
+        customer_phone VARCHAR(50),
+        customer_email VARCHAR(255),
+        user_type VARCHAR(20) NOT NULL DEFAULT 'direct',
+        tour_date TIMESTAMP NOT NULL,
+        pickup_time VARCHAR(20),
+        pickup_location TEXT,
+        pax_count INTEGER NOT NULL DEFAULT 1,
+        vehicle_option_id INTEGER REFERENCES tour_package_vehicles(id) ON DELETE SET NULL,
+        vehicle_name_snapshot VARCHAR(120),
+        selected_addons JSONB NOT NULL DEFAULT '[]'::jsonb,
+        custom_details JSONB,
+        total_amount NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        cost_amount NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        status VARCHAR(30) NOT NULL DEFAULT 'pending',
+        payment_status VARCHAR(30) NOT NULL DEFAULT 'unpaid',
+        driver_name VARCHAR(150),
+        driver_phone VARCHAR(50),
+        vehicle_plate_number VARCHAR(50),
+        muthowif_name VARCHAR(150),
+        notes TEXT,
+        meta JSONB,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE INDEX IF NOT EXISTS idx_tour_packages_city_active ON tour_packages(city, is_active);
+    `;
+    await client`
+      CREATE INDEX IF NOT EXISTS idx_tour_bookings_client ON tour_bookings(client_id);
+    `;
+    await client`
+      CREATE INDEX IF NOT EXISTS idx_tour_bookings_status ON tour_bookings(status);
+    `;
+
+    // 14. Paket Tour Billing tables (Invoices, Payments, Receipts)
+    await client`
+      CREATE TABLE IF NOT EXISTS tour_invoices (
+        id SERIAL PRIMARY KEY,
+        number VARCHAR(50) NOT NULL UNIQUE,
+        tour_booking_id INTEGER NOT NULL REFERENCES tour_bookings(id) ON DELETE CASCADE,
+        amount NUMERIC(10, 2) NOT NULL,
+        paid_amount NUMERIC(10, 2) NOT NULL DEFAULT '0',
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        issue_date TIMESTAMP NOT NULL DEFAULT NOW(),
+        due_date TIMESTAMP NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'draft',
+        items JSONB NOT NULL DEFAULT '[]'::jsonb,
+        notes TEXT,
+        pdf_url TEXT,
+        meta JSONB,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS tour_invoice_payments (
+        id SERIAL PRIMARY KEY,
+        invoice_id INTEGER NOT NULL REFERENCES tour_invoices(id) ON DELETE CASCADE,
+        amount NUMERIC(10, 2) NOT NULL,
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        method VARCHAR(50) NOT NULL,
+        reference_number VARCHAR(100),
+        paid_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        status VARCHAR(30) NOT NULL DEFAULT 'completed',
+        meta JSONB,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE TABLE IF NOT EXISTS tour_receipts (
+        id SERIAL PRIMARY KEY,
+        number VARCHAR(50) NOT NULL UNIQUE,
+        tour_booking_id INTEGER NOT NULL REFERENCES tour_bookings(id) ON DELETE CASCADE,
+        tour_invoice_id INTEGER REFERENCES tour_invoices(id) ON DELETE SET NULL,
+        payment_id INTEGER REFERENCES tour_invoice_payments(id) ON DELETE SET NULL,
+        total_amount NUMERIC(10, 2) NOT NULL,
+        paid_amount NUMERIC(10, 2) NOT NULL,
+        balance_due NUMERIC(10, 2) NOT NULL,
+        currency VARCHAR(3) NOT NULL DEFAULT 'SAR',
+        issue_date TIMESTAMP NOT NULL DEFAULT NOW(),
+        payer_name VARCHAR(255) NOT NULL,
+        payer_email VARCHAR(255),
+        payer_phone VARCHAR(50),
+        payer_address TEXT,
+        notes TEXT,
+        pdf_url TEXT,
+        meta JSONB,
+        created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+      );
+    `;
+
+    await client`
+      CREATE INDEX IF NOT EXISTS idx_tour_invoices_booking ON tour_invoices(tour_booking_id);
+    `;
+    await client`
+      CREATE INDEX IF NOT EXISTS idx_tour_receipts_booking ON tour_receipts(tour_booking_id);
+    `;
+
     console.log('[DB Bootstrap] Schema check & auto-sync verified successfully');
   } catch (err) {
     console.error('[DB Bootstrap] Warning: Schema auto-sync encountered an issue:', err);

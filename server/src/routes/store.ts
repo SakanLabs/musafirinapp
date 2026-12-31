@@ -16,7 +16,7 @@ import {
 import { eq, and, desc, asc, ilike } from "drizzle-orm";
 import { requireAuth, requireAdminOrFinance } from "../middleware/auth";
 import { uploadToMinio } from "../utils/pdf";
-import { verify } from "hono/jwt";
+import { verifySupabaseJwt } from "../lib/supabaseJwt";
 
 async function unifiedAuth(c: any, next: any) {
   try {
@@ -26,7 +26,7 @@ async function unifiedAuth(c: any, next: any) {
       const secret = process.env.SUPABASE_JWT_SECRET;
       if (token && secret) {
         try {
-          const payload = await verify(token, secret) as any;
+          const payload = await verifySupabaseJwt<any>(token, secret);
           if (payload && payload.aud === "authenticated" && payload.email) {
             const userId = payload.sub || payload.email;
             

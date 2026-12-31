@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as VouchersRouteImport } from './routes/vouchers'
 import { Route as UpcomingArrivalsRouteImport } from './routes/upcoming-arrivals'
 import { Route as TransportationBookingsRouteImport } from './routes/transportation-bookings'
+import { Route as TourBookingsRouteImport } from './routes/tour-bookings'
 import { Route as StoreRouteImport } from './routes/store'
 import { Route as ServiceOrdersRouteImport } from './routes/service-orders'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
@@ -22,6 +23,7 @@ import { Route as ReceiptDetailRouteImport } from './routes/receipt-detail'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as MuthowifBookingsRouteImport } from './routes/muthowif-bookings'
 import { Route as MasterTransportRouteImport } from './routes/master-transport'
+import { Route as MasterToursRouteImport } from './routes/master-tours'
 import { Route as MasterServicesRouteImport } from './routes/master-services'
 import { Route as MasterHotelsRouteImport } from './routes/master-hotels'
 import { Route as LoginRouteImport } from './routes/login'
@@ -38,6 +40,7 @@ import { Route as CreateServiceOrderRouteImport } from './routes/create-service-
 import { Route as CreateReceiptRouteImport } from './routes/create-receipt'
 import { Route as CreateMuthowifBookingRouteImport } from './routes/create-muthowif-booking'
 import { Route as CreateMasterTransportRouteImport } from './routes/create-master-transport'
+import { Route as CreateMasterTourRouteImport } from './routes/create-master-tour'
 import { Route as CreateMasterHotelRouteImport } from './routes/create-master-hotel'
 import { Route as CreateManualInvoiceRouteImport } from './routes/create-manual-invoice'
 import { Route as CreateInvoiceRouteImport } from './routes/create-invoice'
@@ -61,6 +64,7 @@ import { Route as ClientsIndexRouteImport } from './routes/clients/index'
 import { Route as VouchersCreateRouteImport } from './routes/vouchers/create'
 import { Route as TransportationBookingEditTransportationBookingIdRouteImport } from './routes/transportation-booking-edit.$transportationBookingId'
 import { Route as TransportationBookingDetailTransportationBookingIdRouteImport } from './routes/transportation-booking-detail.$transportationBookingId'
+import { Route as TourBookingDetailIdRouteImport } from './routes/tour-booking-detail.$id'
 import { Route as StoreOrdersRouteImport } from './routes/store/orders'
 import { Route as StoreCartRouteImport } from './routes/store/cart'
 import { Route as StoreAdminRouteImport } from './routes/store/admin'
@@ -71,6 +75,7 @@ import { Route as ServiceOrderDetailServiceOrderIdRouteImport } from './routes/s
 import { Route as MuthowifBookingDetailIdRouteImport } from './routes/muthowif-booking-detail.$id'
 import { Route as MasterTransportEditRouteIdRouteImport } from './routes/master-transport-edit.$routeId'
 import { Route as MasterTransportDetailRouteIdRouteImport } from './routes/master-transport-detail.$routeId'
+import { Route as MasterTourEditTourIdRouteImport } from './routes/master-tour-edit.$tourId'
 import { Route as MasterHotelEditHotelIdRouteImport } from './routes/master-hotel-edit.$hotelId'
 import { Route as MasterHotelDetailHotelIdRouteImport } from './routes/master-hotel-detail.$hotelId'
 import { Route as DashboardMuthowifsRouteImport } from './routes/dashboard/muthowifs'
@@ -111,6 +116,11 @@ const UpcomingArrivalsRoute = UpcomingArrivalsRouteImport.update({
 const TransportationBookingsRoute = TransportationBookingsRouteImport.update({
   id: '/transportation-bookings',
   path: '/transportation-bookings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TourBookingsRoute = TourBookingsRouteImport.update({
+  id: '/tour-bookings',
+  path: '/tour-bookings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StoreRoute = StoreRouteImport.update({
@@ -161,6 +171,11 @@ const MuthowifBookingsRoute = MuthowifBookingsRouteImport.update({
 const MasterTransportRoute = MasterTransportRouteImport.update({
   id: '/master-transport',
   path: '/master-transport',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MasterToursRoute = MasterToursRouteImport.update({
+  id: '/master-tours',
+  path: '/master-tours',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MasterServicesRoute = MasterServicesRouteImport.update({
@@ -242,6 +257,11 @@ const CreateMuthowifBookingRoute = CreateMuthowifBookingRouteImport.update({
 const CreateMasterTransportRoute = CreateMasterTransportRouteImport.update({
   id: '/create-master-transport',
   path: '/create-master-transport',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CreateMasterTourRoute = CreateMasterTourRouteImport.update({
+  id: '/create-master-tour',
+  path: '/create-master-tour',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreateMasterHotelRoute = CreateMasterHotelRouteImport.update({
@@ -361,6 +381,11 @@ const TransportationBookingDetailTransportationBookingIdRoute =
     path: '/transportation-booking-detail/$transportationBookingId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const TourBookingDetailIdRoute = TourBookingDetailIdRouteImport.update({
+  id: '/tour-booking-detail/$id',
+  path: '/tour-booking-detail/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StoreOrdersRoute = StoreOrdersRouteImport.update({
   id: '/orders',
   path: '/orders',
@@ -415,6 +440,11 @@ const MasterTransportDetailRouteIdRoute =
     path: '/master-transport-detail/$routeId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const MasterTourEditTourIdRoute = MasterTourEditTourIdRouteImport.update({
+  id: '/master-tour-edit/$tourId',
+  path: '/master-tour-edit/$tourId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MasterHotelEditHotelIdRoute = MasterHotelEditHotelIdRouteImport.update({
   id: '/master-hotel-edit/$hotelId',
   path: '/master-hotel-edit/$hotelId',
@@ -570,6 +600,7 @@ export interface FileRoutesByFullPath {
   '/create-invoice': typeof CreateInvoiceRoute
   '/create-manual-invoice': typeof CreateManualInvoiceRoute
   '/create-master-hotel': typeof CreateMasterHotelRoute
+  '/create-master-tour': typeof CreateMasterTourRoute
   '/create-master-transport': typeof CreateMasterTransportRoute
   '/create-muthowif-booking': typeof CreateMuthowifBookingRoute
   '/create-receipt': typeof CreateReceiptRoute
@@ -586,6 +617,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/master-hotels': typeof MasterHotelsRoute
   '/master-services': typeof MasterServicesRoute
+  '/master-tours': typeof MasterToursRoute
   '/master-transport': typeof MasterTransportRoute
   '/muthowif-bookings': typeof MuthowifBookingsRoute
   '/profile': typeof ProfileRoute
@@ -596,6 +628,7 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/service-orders': typeof ServiceOrdersRouteWithChildren
   '/store': typeof StoreRouteWithChildren
+  '/tour-bookings': typeof TourBookingsRoute
   '/transportation-bookings': typeof TransportationBookingsRoute
   '/upcoming-arrivals': typeof UpcomingArrivalsRoute
   '/vouchers': typeof VouchersRouteWithChildren
@@ -618,6 +651,7 @@ export interface FileRoutesByFullPath {
   '/dashboard/muthowifs': typeof DashboardMuthowifsRouteWithChildren
   '/master-hotel-detail/$hotelId': typeof MasterHotelDetailHotelIdRoute
   '/master-hotel-edit/$hotelId': typeof MasterHotelEditHotelIdRoute
+  '/master-tour-edit/$tourId': typeof MasterTourEditTourIdRoute
   '/master-transport-detail/$routeId': typeof MasterTransportDetailRouteIdRoute
   '/master-transport-edit/$routeId': typeof MasterTransportEditRouteIdRoute
   '/muthowif-booking-detail/$id': typeof MuthowifBookingDetailIdRoute
@@ -628,6 +662,7 @@ export interface FileRoutesByFullPath {
   '/store/admin': typeof StoreAdminRoute
   '/store/cart': typeof StoreCartRoute
   '/store/orders': typeof StoreOrdersRoute
+  '/tour-booking-detail/$id': typeof TourBookingDetailIdRoute
   '/transportation-booking-detail/$transportationBookingId': typeof TransportationBookingDetailTransportationBookingIdRoute
   '/transportation-booking-edit/$transportationBookingId': typeof TransportationBookingEditTransportationBookingIdRoute
   '/vouchers/create': typeof VouchersCreateRoute
@@ -659,6 +694,7 @@ export interface FileRoutesByTo {
   '/create-invoice': typeof CreateInvoiceRoute
   '/create-manual-invoice': typeof CreateManualInvoiceRoute
   '/create-master-hotel': typeof CreateMasterHotelRoute
+  '/create-master-tour': typeof CreateMasterTourRoute
   '/create-master-transport': typeof CreateMasterTransportRoute
   '/create-muthowif-booking': typeof CreateMuthowifBookingRoute
   '/create-receipt': typeof CreateReceiptRoute
@@ -675,6 +711,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/master-hotels': typeof MasterHotelsRoute
   '/master-services': typeof MasterServicesRoute
+  '/master-tours': typeof MasterToursRoute
   '/master-transport': typeof MasterTransportRoute
   '/muthowif-bookings': typeof MuthowifBookingsRoute
   '/profile': typeof ProfileRoute
@@ -684,6 +721,7 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/service-orders': typeof ServiceOrdersRouteWithChildren
+  '/tour-bookings': typeof TourBookingsRoute
   '/transportation-bookings': typeof TransportationBookingsRoute
   '/upcoming-arrivals': typeof UpcomingArrivalsRoute
   '/custom-la-quotation': typeof CustomLaQuotationRoute
@@ -705,6 +743,7 @@ export interface FileRoutesByTo {
   '/dashboard/muthowifs': typeof DashboardMuthowifsRouteWithChildren
   '/master-hotel-detail/$hotelId': typeof MasterHotelDetailHotelIdRoute
   '/master-hotel-edit/$hotelId': typeof MasterHotelEditHotelIdRoute
+  '/master-tour-edit/$tourId': typeof MasterTourEditTourIdRoute
   '/master-transport-detail/$routeId': typeof MasterTransportDetailRouteIdRoute
   '/master-transport-edit/$routeId': typeof MasterTransportEditRouteIdRoute
   '/muthowif-booking-detail/$id': typeof MuthowifBookingDetailIdRoute
@@ -715,6 +754,7 @@ export interface FileRoutesByTo {
   '/store/admin': typeof StoreAdminRoute
   '/store/cart': typeof StoreCartRoute
   '/store/orders': typeof StoreOrdersRoute
+  '/tour-booking-detail/$id': typeof TourBookingDetailIdRoute
   '/transportation-booking-detail/$transportationBookingId': typeof TransportationBookingDetailTransportationBookingIdRoute
   '/transportation-booking-edit/$transportationBookingId': typeof TransportationBookingEditTransportationBookingIdRoute
   '/vouchers/create': typeof VouchersCreateRoute
@@ -748,6 +788,7 @@ export interface FileRoutesById {
   '/create-invoice': typeof CreateInvoiceRoute
   '/create-manual-invoice': typeof CreateManualInvoiceRoute
   '/create-master-hotel': typeof CreateMasterHotelRoute
+  '/create-master-tour': typeof CreateMasterTourRoute
   '/create-master-transport': typeof CreateMasterTransportRoute
   '/create-muthowif-booking': typeof CreateMuthowifBookingRoute
   '/create-receipt': typeof CreateReceiptRoute
@@ -764,6 +805,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/master-hotels': typeof MasterHotelsRoute
   '/master-services': typeof MasterServicesRoute
+  '/master-tours': typeof MasterToursRoute
   '/master-transport': typeof MasterTransportRoute
   '/muthowif-bookings': typeof MuthowifBookingsRoute
   '/profile': typeof ProfileRoute
@@ -774,6 +816,7 @@ export interface FileRoutesById {
   '/reset-password': typeof ResetPasswordRoute
   '/service-orders': typeof ServiceOrdersRouteWithChildren
   '/store': typeof StoreRouteWithChildren
+  '/tour-bookings': typeof TourBookingsRoute
   '/transportation-bookings': typeof TransportationBookingsRoute
   '/upcoming-arrivals': typeof UpcomingArrivalsRoute
   '/vouchers': typeof VouchersRouteWithChildren
@@ -796,6 +839,7 @@ export interface FileRoutesById {
   '/dashboard/muthowifs': typeof DashboardMuthowifsRouteWithChildren
   '/master-hotel-detail/$hotelId': typeof MasterHotelDetailHotelIdRoute
   '/master-hotel-edit/$hotelId': typeof MasterHotelEditHotelIdRoute
+  '/master-tour-edit/$tourId': typeof MasterTourEditTourIdRoute
   '/master-transport-detail/$routeId': typeof MasterTransportDetailRouteIdRoute
   '/master-transport-edit/$routeId': typeof MasterTransportEditRouteIdRoute
   '/muthowif-booking-detail/$id': typeof MuthowifBookingDetailIdRoute
@@ -806,6 +850,7 @@ export interface FileRoutesById {
   '/store/admin': typeof StoreAdminRoute
   '/store/cart': typeof StoreCartRoute
   '/store/orders': typeof StoreOrdersRoute
+  '/tour-booking-detail/$id': typeof TourBookingDetailIdRoute
   '/transportation-booking-detail/$transportationBookingId': typeof TransportationBookingDetailTransportationBookingIdRoute
   '/transportation-booking-edit/$transportationBookingId': typeof TransportationBookingEditTransportationBookingIdRoute
   '/vouchers/create': typeof VouchersCreateRoute
@@ -840,6 +885,7 @@ export interface FileRouteTypes {
     | '/create-invoice'
     | '/create-manual-invoice'
     | '/create-master-hotel'
+    | '/create-master-tour'
     | '/create-master-transport'
     | '/create-muthowif-booking'
     | '/create-receipt'
@@ -856,6 +902,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/master-hotels'
     | '/master-services'
+    | '/master-tours'
     | '/master-transport'
     | '/muthowif-bookings'
     | '/profile'
@@ -866,6 +913,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/service-orders'
     | '/store'
+    | '/tour-bookings'
     | '/transportation-bookings'
     | '/upcoming-arrivals'
     | '/vouchers'
@@ -888,6 +936,7 @@ export interface FileRouteTypes {
     | '/dashboard/muthowifs'
     | '/master-hotel-detail/$hotelId'
     | '/master-hotel-edit/$hotelId'
+    | '/master-tour-edit/$tourId'
     | '/master-transport-detail/$routeId'
     | '/master-transport-edit/$routeId'
     | '/muthowif-booking-detail/$id'
@@ -898,6 +947,7 @@ export interface FileRouteTypes {
     | '/store/admin'
     | '/store/cart'
     | '/store/orders'
+    | '/tour-booking-detail/$id'
     | '/transportation-booking-detail/$transportationBookingId'
     | '/transportation-booking-edit/$transportationBookingId'
     | '/vouchers/create'
@@ -929,6 +979,7 @@ export interface FileRouteTypes {
     | '/create-invoice'
     | '/create-manual-invoice'
     | '/create-master-hotel'
+    | '/create-master-tour'
     | '/create-master-transport'
     | '/create-muthowif-booking'
     | '/create-receipt'
@@ -945,6 +996,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/master-hotels'
     | '/master-services'
+    | '/master-tours'
     | '/master-transport'
     | '/muthowif-bookings'
     | '/profile'
@@ -954,6 +1006,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/service-orders'
+    | '/tour-bookings'
     | '/transportation-bookings'
     | '/upcoming-arrivals'
     | '/custom-la-quotation'
@@ -975,6 +1028,7 @@ export interface FileRouteTypes {
     | '/dashboard/muthowifs'
     | '/master-hotel-detail/$hotelId'
     | '/master-hotel-edit/$hotelId'
+    | '/master-tour-edit/$tourId'
     | '/master-transport-detail/$routeId'
     | '/master-transport-edit/$routeId'
     | '/muthowif-booking-detail/$id'
@@ -985,6 +1039,7 @@ export interface FileRouteTypes {
     | '/store/admin'
     | '/store/cart'
     | '/store/orders'
+    | '/tour-booking-detail/$id'
     | '/transportation-booking-detail/$transportationBookingId'
     | '/transportation-booking-edit/$transportationBookingId'
     | '/vouchers/create'
@@ -1017,6 +1072,7 @@ export interface FileRouteTypes {
     | '/create-invoice'
     | '/create-manual-invoice'
     | '/create-master-hotel'
+    | '/create-master-tour'
     | '/create-master-transport'
     | '/create-muthowif-booking'
     | '/create-receipt'
@@ -1033,6 +1089,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/master-hotels'
     | '/master-services'
+    | '/master-tours'
     | '/master-transport'
     | '/muthowif-bookings'
     | '/profile'
@@ -1043,6 +1100,7 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/service-orders'
     | '/store'
+    | '/tour-bookings'
     | '/transportation-bookings'
     | '/upcoming-arrivals'
     | '/vouchers'
@@ -1065,6 +1123,7 @@ export interface FileRouteTypes {
     | '/dashboard/muthowifs'
     | '/master-hotel-detail/$hotelId'
     | '/master-hotel-edit/$hotelId'
+    | '/master-tour-edit/$tourId'
     | '/master-transport-detail/$routeId'
     | '/master-transport-edit/$routeId'
     | '/muthowif-booking-detail/$id'
@@ -1075,6 +1134,7 @@ export interface FileRouteTypes {
     | '/store/admin'
     | '/store/cart'
     | '/store/orders'
+    | '/tour-booking-detail/$id'
     | '/transportation-booking-detail/$transportationBookingId'
     | '/transportation-booking-edit/$transportationBookingId'
     | '/vouchers/create'
@@ -1108,6 +1168,7 @@ export interface RootRouteChildren {
   CreateInvoiceRoute: typeof CreateInvoiceRoute
   CreateManualInvoiceRoute: typeof CreateManualInvoiceRoute
   CreateMasterHotelRoute: typeof CreateMasterHotelRoute
+  CreateMasterTourRoute: typeof CreateMasterTourRoute
   CreateMasterTransportRoute: typeof CreateMasterTransportRoute
   CreateMuthowifBookingRoute: typeof CreateMuthowifBookingRoute
   CreateReceiptRoute: typeof CreateReceiptRoute
@@ -1124,6 +1185,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   MasterHotelsRoute: typeof MasterHotelsRoute
   MasterServicesRoute: typeof MasterServicesRoute
+  MasterToursRoute: typeof MasterToursRoute
   MasterTransportRoute: typeof MasterTransportRoute
   MuthowifBookingsRoute: typeof MuthowifBookingsRoute
   ProfileRoute: typeof ProfileRoute
@@ -1134,6 +1196,7 @@ export interface RootRouteChildren {
   ResetPasswordRoute: typeof ResetPasswordRoute
   ServiceOrdersRoute: typeof ServiceOrdersRouteWithChildren
   StoreRoute: typeof StoreRouteWithChildren
+  TourBookingsRoute: typeof TourBookingsRoute
   TransportationBookingsRoute: typeof TransportationBookingsRoute
   UpcomingArrivalsRoute: typeof UpcomingArrivalsRoute
   VouchersRoute: typeof VouchersRouteWithChildren
@@ -1148,11 +1211,13 @@ export interface RootRouteChildren {
   CustomLaQuotationIdRoute: typeof CustomLaQuotationIdRoute
   MasterHotelDetailHotelIdRoute: typeof MasterHotelDetailHotelIdRoute
   MasterHotelEditHotelIdRoute: typeof MasterHotelEditHotelIdRoute
+  MasterTourEditTourIdRoute: typeof MasterTourEditTourIdRoute
   MasterTransportDetailRouteIdRoute: typeof MasterTransportDetailRouteIdRoute
   MasterTransportEditRouteIdRoute: typeof MasterTransportEditRouteIdRoute
   MuthowifBookingDetailIdRoute: typeof MuthowifBookingDetailIdRoute
   ServiceOrderDetailServiceOrderIdRoute: typeof ServiceOrderDetailServiceOrderIdRoute
   ServiceOrderEditServiceOrderIdRoute: typeof ServiceOrderEditServiceOrderIdRoute
+  TourBookingDetailIdRoute: typeof TourBookingDetailIdRoute
   TransportationBookingDetailTransportationBookingIdRoute: typeof TransportationBookingDetailTransportationBookingIdRoute
   TransportationBookingEditTransportationBookingIdRoute: typeof TransportationBookingEditTransportationBookingIdRoute
   EditHotelPricingHotelIdPricingIdRoute: typeof EditHotelPricingHotelIdPricingIdRoute
@@ -1180,6 +1245,13 @@ declare module '@tanstack/react-router' {
       path: '/transportation-bookings'
       fullPath: '/transportation-bookings'
       preLoaderRoute: typeof TransportationBookingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tour-bookings': {
+      id: '/tour-bookings'
+      path: '/tour-bookings'
+      fullPath: '/tour-bookings'
+      preLoaderRoute: typeof TourBookingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/store': {
@@ -1250,6 +1322,13 @@ declare module '@tanstack/react-router' {
       path: '/master-transport'
       fullPath: '/master-transport'
       preLoaderRoute: typeof MasterTransportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/master-tours': {
+      id: '/master-tours'
+      path: '/master-tours'
+      fullPath: '/master-tours'
+      preLoaderRoute: typeof MasterToursRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/master-services': {
@@ -1362,6 +1441,13 @@ declare module '@tanstack/react-router' {
       path: '/create-master-transport'
       fullPath: '/create-master-transport'
       preLoaderRoute: typeof CreateMasterTransportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/create-master-tour': {
+      id: '/create-master-tour'
+      path: '/create-master-tour'
+      fullPath: '/create-master-tour'
+      preLoaderRoute: typeof CreateMasterTourRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/create-master-hotel': {
@@ -1525,6 +1611,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TransportationBookingDetailTransportationBookingIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tour-booking-detail/$id': {
+      id: '/tour-booking-detail/$id'
+      path: '/tour-booking-detail/$id'
+      fullPath: '/tour-booking-detail/$id'
+      preLoaderRoute: typeof TourBookingDetailIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/store/orders': {
       id: '/store/orders'
       path: '/orders'
@@ -1593,6 +1686,13 @@ declare module '@tanstack/react-router' {
       path: '/master-transport-detail/$routeId'
       fullPath: '/master-transport-detail/$routeId'
       preLoaderRoute: typeof MasterTransportDetailRouteIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/master-tour-edit/$tourId': {
+      id: '/master-tour-edit/$tourId'
+      path: '/master-tour-edit/$tourId'
+      fullPath: '/master-tour-edit/$tourId'
+      preLoaderRoute: typeof MasterTourEditTourIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/master-hotel-edit/$hotelId': {
@@ -1916,6 +2016,7 @@ const rootRouteChildren: RootRouteChildren = {
   CreateInvoiceRoute: CreateInvoiceRoute,
   CreateManualInvoiceRoute: CreateManualInvoiceRoute,
   CreateMasterHotelRoute: CreateMasterHotelRoute,
+  CreateMasterTourRoute: CreateMasterTourRoute,
   CreateMasterTransportRoute: CreateMasterTransportRoute,
   CreateMuthowifBookingRoute: CreateMuthowifBookingRoute,
   CreateReceiptRoute: CreateReceiptRoute,
@@ -1932,6 +2033,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   MasterHotelsRoute: MasterHotelsRoute,
   MasterServicesRoute: MasterServicesRoute,
+  MasterToursRoute: MasterToursRoute,
   MasterTransportRoute: MasterTransportRoute,
   MuthowifBookingsRoute: MuthowifBookingsRoute,
   ProfileRoute: ProfileRoute,
@@ -1942,6 +2044,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResetPasswordRoute: ResetPasswordRoute,
   ServiceOrdersRoute: ServiceOrdersRouteWithChildren,
   StoreRoute: StoreRouteWithChildren,
+  TourBookingsRoute: TourBookingsRoute,
   TransportationBookingsRoute: TransportationBookingsRoute,
   UpcomingArrivalsRoute: UpcomingArrivalsRoute,
   VouchersRoute: VouchersRouteWithChildren,
@@ -1956,11 +2059,13 @@ const rootRouteChildren: RootRouteChildren = {
   CustomLaQuotationIdRoute: CustomLaQuotationIdRoute,
   MasterHotelDetailHotelIdRoute: MasterHotelDetailHotelIdRoute,
   MasterHotelEditHotelIdRoute: MasterHotelEditHotelIdRoute,
+  MasterTourEditTourIdRoute: MasterTourEditTourIdRoute,
   MasterTransportDetailRouteIdRoute: MasterTransportDetailRouteIdRoute,
   MasterTransportEditRouteIdRoute: MasterTransportEditRouteIdRoute,
   MuthowifBookingDetailIdRoute: MuthowifBookingDetailIdRoute,
   ServiceOrderDetailServiceOrderIdRoute: ServiceOrderDetailServiceOrderIdRoute,
   ServiceOrderEditServiceOrderIdRoute: ServiceOrderEditServiceOrderIdRoute,
+  TourBookingDetailIdRoute: TourBookingDetailIdRoute,
   TransportationBookingDetailTransportationBookingIdRoute:
     TransportationBookingDetailTransportationBookingIdRoute,
   TransportationBookingEditTransportationBookingIdRoute:
